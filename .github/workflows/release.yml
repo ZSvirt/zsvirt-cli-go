@@ -1,0 +1,111 @@
+name: Release candidates
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go-contracts:
+    uses: ./.github/workflows/ci.yml
+    with:
+      require_management_contracts: true
+
+  powershell-contracts:
+    uses: ./.github/workflows/powershell.yml
+    with:
+      require_management_contracts: true
+
+  candidates:
+    needs: [go-contracts, powershell-contracts]
+    runs-on: windows-2025
+    timeout-minutes: 30
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      GOWORK: 'off'
+      CANDIDATE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.0.0-ci' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Build CLI and PowerShell candidate archives
+        shell: pwsh
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'candidates'
+          python scripts/package/build_candidates.py --version $env:CANDIDATE_TAG --commit $env:GITHUB_SHA --output $output
+          exit $LASTEXITCODE
+      - name: Verify the Windows package on a native runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:CANDIDATE_TAG.Substring(1)
+          $archive = Join-Path $env:RUNNER_TEMP "candidates/zsvirt-powershell_${version}_windows_amd64.zip"
+          & ./powershell/packaging/Test-Candidate.ps1 -Archive $archive -Version $version -Commit $env:GITHUB_SHA -RequireWindowsX64
+      - uses: actions/upload-artifact@v7
+        id: upload
+        with:
+          name: ${{ github.ref_type == 'tag' && 'zsvirt-validated-archives' || 'zsvirt-release-candidates' }}
+          path: |
+            ${{ runner.temp }}/candidates/*.zip
+            ${{ runner.temp }}/candidates/*.tar.gz
+            ${{ runner.temp }}/candidates/SHA256SUMS
+          if-no-files-found: error
+          retention-days: ${{ github.ref_type == 'tag' && 1 || 0 }}
+
+  sign:
+    if: github.ref_type == 'tag'
+    needs: candidates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          artifact-ids: ${{ needs.candidates.outputs.artifact-id }}
+          path: ${{ runner.temp }}/candidates
+      - name: Check that SHA256SUMS matches every archive
+        working-directory: ${{ runner.temp }}/candidates
+        run: |
+          shopt -s nullglob
+          archives=(*.zip *.tar.gz)
+          if (( ${#archives[@]} == 0 )); then
+            echo "::error::No candidate archives to sign"
+            exit 1
+          fi
+          export LC_ALL=C
+          sha256sum -- "${archives[@]}" | sort -k2 | diff -u SHA256SUMS -
+      - name: Import release signing key
+        id: gpg
+        uses: crazy-max/ghaction-import-gpg@e89d40939c28e39f97cf32126055eeae86ba74ec # v6.3.0
+        with:
+          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
+          passphrase: ${{ secrets.PASSPHRASE }}
+      - name: Sign and verify SHA256SUMS
+        working-directory: ${{ runner.temp }}/candidates
+        env:
+          GPG_FINGERPRINT: ${{ steps.gpg.outputs.fingerprint }}
+        run: |
+          gpg --batch --no-tty --local-user "${GPG_FINGERPRINT:?Missing signing key fingerprint}" \
+            --output SHA256SUMS.sig --detach-sign SHA256SUMS
+          gpg --batch --verify SHA256SUMS.sig SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zsvirt-release-candidates
+          path: |
+            ${{ runner.temp }}/candidates/*.zip
+            ${{ runner.temp }}/candidates/*.tar.gz
+            ${{ runner.temp }}/candidates/SHA256SUMS
+            ${{ runner.temp }}/candidates/SHA256SUMS.sig
+          if-no-files-found: error

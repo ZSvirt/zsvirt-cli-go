@@ -1,0 +1,69 @@
+name: Windows PowerShell contracts
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      require_management_contracts:
+        description: Require the pinned SDK to support management contract tests
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  GOWORK: 'off'
+  ZSVIRT_REQUIRE_MANAGEMENT_CONTRACTS: ${{ inputs.require_management_contracts && '1' || '0' }}
+
+jobs:
+  contracts:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Show pinned management SDK
+        run: go list -m github.com/terraform-zstack-modules/zsphere-sdk-go
+      - name: Prepare PowerShell and Pester
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pwshArchive = Join-Path $env:RUNNER_TEMP 'powershell.zip'
+          Invoke-WebRequest 'https://github.com/PowerShell/PowerShell/releases/download/v7.4.22/PowerShell-7.4.22-win-x64.zip' -OutFile $pwshArchive
+          if ((Get-FileHash -LiteralPath $pwshArchive -Algorithm SHA256).Hash -ine '5F89F51860A1A3B07937945663AFD7CBD44387361FF9985F5758939CB9BD6359') {
+            throw 'PowerShell archive checksum mismatch.'
+          }
+          $pwsh = Join-Path $env:RUNNER_TEMP 'contract-pwsh'
+          Expand-Archive -LiteralPath $pwshArchive -DestinationPath $pwsh
+          $pesterArchive = Join-Path $env:RUNNER_TEMP 'pester.zip'
+          Invoke-WebRequest 'https://www.powershellgallery.com/api/v2/package/Pester/5.7.1' -OutFile $pesterArchive
+          if ((Get-FileHash -LiteralPath $pesterArchive -Algorithm SHA256).Hash -ine '4A27904C6814A5FBE4758F8E49861F6A1994AEE77B71165A5C43C0371BA6C580') {
+            throw 'Pester archive checksum mismatch.'
+          }
+          $pester = Join-Path $env:RUNNER_TEMP 'contract-pester'
+          Expand-Archive -LiteralPath $pesterArchive -DestinationPath $pester
+          "CONTRACT_PWSH=$(Join-Path $pwsh 'pwsh.exe')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "PESTER_MANIFEST=$(Join-Path $pester 'Pester.psd1')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Run native Windows CLI contracts
+        run: |
+          $env:ZSVIRT_TEST_PWSH = $env:CONTRACT_PWSH
+          go test -count=1 -v ./...
+          exit $LASTEXITCODE
+      - name: Run Windows x64 Pester against the synthetic CLI
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $fixture = Join-Path $env:RUNNER_TEMP 'fixture/zsvirt.exe'
+          go build -o $fixture ./powershell/tests/fixture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $env:CONTRACT_PWSH -NoLogo -NoProfile -NonInteractive -File scripts/ci/Invoke-PesterChecks.ps1 -PesterManifest $env:PESTER_MANIFEST -FixtureCli $fixture -RequireWindowsX64
+          exit $LASTEXITCODE
