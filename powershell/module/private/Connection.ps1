@@ -68,7 +68,8 @@ function New-ZSVirtConfigDirectory {
     $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', $inheritance, 'None', 'Allow')
     $security.AddAccessRule($rule)
     $path = Join-Path ([System.IO.Path]::GetTempPath()) "zsvirt-powershell-$([guid]::NewGuid().ToString('N'))"
-    return [System.IO.FileSystemAclExtensions]::Create([System.IO.DirectoryInfo]::new($path), $security).FullName
+    [System.IO.FileSystemAclExtensions]::Create([System.IO.DirectoryInfo]::new($path), $security)
+    return $path
 }
 
 function Get-ZSVirtExecutableHash {
