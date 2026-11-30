@@ -1,0 +1,19 @@
+# BMAD planning, investigation and handoff
+/bmad-output/
+/bmad/
+
+# Private test inputs, credentials and unredacted results
+/.local/
+/test-results/
+/artifacts/live/
+.env
+.env.*
+!.env.example
+*.local.env
+*.pem
+*.key
+*.pfx
+*.p12
+/.zsvirt-cli/
+/go.work
+/go.work.sum
