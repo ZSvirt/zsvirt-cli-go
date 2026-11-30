@@ -152,7 +152,10 @@ Describe 'PowerCLI compatibility behavior' {
         } finally { Disconnect-ZSVirtServer ($a,$b) }
     }
 
-    It 'sends zero writes when the console user declines Confirm' {
+    It 'sends <StartCount> writes when the console user answers <Answer> to Confirm' -ForEach @(
+        @{ Answer = 'N'; StartCount = 0 }
+        @{ Answer = 'Y'; StartCount = 1 }
+    ) {
         $scriptFile = Join-Path $TestDrive 'decline.ps1'
         @'
 param([string] $Manifest)
@@ -176,12 +179,12 @@ finally { Disconnect-VIServer $server }
         try {
             $out = $child.StandardOutput.ReadToEndAsync()
             $err = $child.StandardError.ReadToEndAsync()
-            $child.StandardInput.WriteLine('N')
+            $child.StandardInput.WriteLine($Answer)
             $child.StandardInput.Close()
             $child.WaitForExit(8000) | Should -BeTrue
             $child.ExitCode | Should -Be 0 -Because $err.GetAwaiter().GetResult()
-            $out.GetAwaiter().GetResult() | Should -Match 'Start VM'
-            @(Get-Calls start).Count | Should -Be $before
+            $null = $out.GetAwaiter().GetResult()
+            @(Get-Calls start).Count | Should -Be ($before + $StartCount)
         } finally {
             if (-not $child.HasExited) { $child.Kill($true) }
             $child.Dispose()

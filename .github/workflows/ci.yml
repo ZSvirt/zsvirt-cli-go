@@ -34,7 +34,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: ${{ runner.os == 'macOS' && '1.26.x' || '' }}
+          go-version-file: ${{ runner.os != 'macOS' && 'go.mod' || '' }}
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'

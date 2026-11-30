@@ -15,7 +15,7 @@ Sandbox CLI 暂缓，待对应的 ZSVirt Go 实现和 SDK 就绪。
 
 ## 开发构建与使用
 
-需要 Go 1.22+。离线构建使用固定的管理 SDK 版本。
+需要 Go 1.22+。macOS 26 上可使用与 macOS CI 和候选包构建一致的 Go 1.26.x。离线构建使用固定的管理 SDK 版本。
 
 ```sh
 GOWORK=off go build -o .local/bin/zsvirt ./cmd/zsvirt
