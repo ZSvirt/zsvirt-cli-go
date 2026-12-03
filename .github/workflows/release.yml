@@ -4,17 +4,61 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      destination:
+        description: Build candidates or publish an existing release tag
+        type: choice
+        default: candidate
+        options: [candidate, github, gallery]
+      upgrade_from:
+        description: Existing GitHub release tag to test upgrade and rollback from
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 jobs:
+  release-request:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      DESTINATION: ${{ inputs.destination || 'candidate' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check an explicit publication request
+        shell: bash
+        env:
+          PREVIOUS_TAG: ${{ inputs.upgrade_from }}
+          SIGNING_KEY_AVAILABLE: ${{ secrets.GPG_PRIVATE_KEY != '' }}
+          RELEASE_GPG_FINGERPRINT: ${{ vars.RELEASE_GPG_FINGERPRINT }}
+        run: python3 scripts/package/check_release_request.py request
+      - uses: actions/setup-go@v7
+        if: env.DESTINATION != 'gallery'
+        with:
+          go-version: '1.26.x'
+      - name: Check the pinned management SDK
+        if: env.DESTINATION != 'gallery'
+        shell: bash
+        env:
+          GOWORK: 'off'
+          ZSVIRT_REQUIRE_MANAGEMENT_CONTRACTS: '1'
+        run: |
+          go list -m github.com/terraform-zstack-modules/zsphere-sdk-go
+          go test -count=1 -run '^TestManagementSDKTransport$' ./cmd/zsvirt
+
   go-contracts:
+    if: inputs.destination != 'gallery'
+    needs: release-request
     uses: ./.github/workflows/ci.yml
     with:
       require_management_contracts: true
 
   powershell-contracts:
+    if: inputs.destination != 'gallery'
+    needs: release-request
     uses: ./.github/workflows/powershell.yml
     with:
       require_management_contracts: true
@@ -51,6 +95,26 @@ jobs:
           $version = $env:CANDIDATE_TAG.Substring(1)
           $archive = Join-Path $env:RUNNER_TEMP "candidates/zsvirt-powershell_${version}_windows_amd64.zip"
           & ./powershell/packaging/Test-Candidate.ps1 -Archive $archive -Version $version -Commit $env:GITHUB_SHA -RequireWindowsX64
+      - name: Verify a stable PowerShell repository package
+        if: github.ref_type == 'tag' && !contains(github.ref_name, '-')
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:CANDIDATE_TAG.Substring(1)
+          $output = Join-Path $env:RUNNER_TEMP 'candidates'
+          $archiveName = "zsvirt-powershell_${version}_windows_amd64.zip"
+          $sums = Join-Path $output 'SHA256SUMS'
+          $entries = @(Get-Content -LiteralPath $sums | Where-Object { $_.EndsWith("  $archiveName", [StringComparison]::Ordinal) })
+          if ($entries.Count -ne 1) { throw 'Expected one Windows module checksum.' }
+          & ./powershell/packaging/Build-RepositoryCandidate.ps1 -Archive (Join-Path $output $archiveName) `
+            -ArchiveSha256 $entries[0].Substring(0, 64) -Version $version -Commit $env:GITHUB_SHA -OutputDirectory $output
+          $assetNames = [string[]] @(Get-ChildItem -LiteralPath $output -File | Where-Object Name -ne 'SHA256SUMS' | ForEach-Object Name)
+          [Array]::Sort($assetNames, [StringComparer]::Ordinal)
+          $lines = foreach ($name in $assetNames) {
+            $hash = (Get-FileHash -LiteralPath (Join-Path $output $name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $name"
+          }
+          [System.IO.File]::WriteAllText($sums, ($lines -join "`n") + "`n")
       - uses: actions/upload-artifact@v7
         id: upload
         with:
@@ -58,6 +122,7 @@ jobs:
           path: |
             ${{ runner.temp }}/candidates/*.zip
             ${{ runner.temp }}/candidates/*.tar.gz
+            ${{ runner.temp }}/candidates/*.nupkg
             ${{ runner.temp }}/candidates/SHA256SUMS
           if-no-files-found: error
           retention-days: ${{ github.ref_type == 'tag' && 1 || 0 }}
@@ -67,10 +132,15 @@ jobs:
     needs: candidates
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     defaults:
       run:
         shell: bash
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
           artifact-ids: ${{ needs.candidates.outputs.artifact-id }}
@@ -79,7 +149,7 @@ jobs:
         working-directory: ${{ runner.temp }}/candidates
         run: |
           shopt -s nullglob
-          archives=(*.zip *.tar.gz)
+          archives=(*.zip *.tar.gz *.nupkg)
           if (( ${#archives[@]} == 0 )); then
             echo "::error::No candidate archives to sign"
             exit 1
@@ -92,6 +162,11 @@ jobs:
         with:
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.PASSPHRASE }}
+      - name: Check the imported signing key
+        env:
+          GPG_FINGERPRINT: ${{ steps.gpg.outputs.fingerprint }}
+          RELEASE_GPG_FINGERPRINT: ${{ vars.RELEASE_GPG_FINGERPRINT }}
+        run: python3 scripts/package/check_release_request.py signing-key
       - name: Sign and verify SHA256SUMS
         working-directory: ${{ runner.temp }}/candidates
         env:
@@ -100,12 +175,249 @@ jobs:
           gpg --batch --no-tty --local-user "${GPG_FINGERPRINT:?Missing signing key fingerprint}" \
             --output SHA256SUMS.sig --detach-sign SHA256SUMS
           gpg --batch --verify SHA256SUMS.sig SHA256SUMS
+          gpg --batch --armor --export "$GPG_FINGERPRINT" > release-public-key.asc
+          test -s release-public-key.asc
+      - name: Verify the complete signed candidate
+        env:
+          GPG_FINGERPRINT: ${{ steps.gpg.outputs.fingerprint }}
+        run: |
+          python3 scripts/package/verify_release.py --bundle "$RUNNER_TEMP/candidates" \
+            --tag "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --fingerprint "$GPG_FINGERPRINT"
+          version=${GITHUB_REF_NAME#v}
+          python3 scripts/ci/check_install.py "$RUNNER_TEMP/candidates/zsvirt_${version}_linux_amd64.tar.gz" \
+            --version "$version" --commit "$GITHUB_SHA"
       - uses: actions/upload-artifact@v7
+        id: upload
         with:
           name: zsvirt-release-candidates
           path: |
             ${{ runner.temp }}/candidates/*.zip
             ${{ runner.temp }}/candidates/*.tar.gz
+            ${{ runner.temp }}/candidates/*.nupkg
             ${{ runner.temp }}/candidates/SHA256SUMS
             ${{ runner.temp }}/candidates/SHA256SUMS.sig
+            ${{ runner.temp }}/candidates/release-public-key.asc
           if-no-files-found: error
+
+  verify-release-upgrade:
+    if: github.event_name == 'workflow_dispatch' && inputs.destination == 'github' && inputs.upgrade_from != ''
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      windows-artifact-id: ${{ steps.windows-artifact.outputs.artifact-id }}
+      previous-package-sha256: ${{ steps.windows-packages.outputs.previous-sha256 }}
+      current-package-sha256: ${{ steps.windows-packages.outputs.current-sha256 }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_GPG_FINGERPRINT: ${{ vars.RELEASE_GPG_FINGERPRINT }}
+      PREVIOUS_TAG: ${{ inputs.upgrade_from }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact-id }}
+          path: ${{ runner.temp }}/signed
+      - name: Check upgrade and rollback from a published release
+        shell: bash
+        run: |
+          previous_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$PREVIOUS_TAG" --jq .sha)
+          test "$(gh release view "$PREVIOUS_TAG" --json isDraft --jq .isDraft)" = false
+          gh release download "$PREVIOUS_TAG" --dir "$RUNNER_TEMP/previous"
+          python3 scripts/package/verify_release.py --bundle "$RUNNER_TEMP/previous" \
+            --tag "$PREVIOUS_TAG" --commit "$previous_commit" --fingerprint "$RELEASE_GPG_FINGERPRINT" \
+            --previous-release
+          python3 scripts/package/verify_release.py --bundle "$RUNNER_TEMP/signed" \
+            --tag "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --fingerprint "$RELEASE_GPG_FINGERPRINT"
+          previous_version=${PREVIOUS_TAG#v}
+          version=${GITHUB_REF_NAME#v}
+          python3 scripts/ci/check_install.py "$RUNNER_TEMP/signed/zsvirt_${version}_linux_amd64.tar.gz" \
+            --version "$version" --commit "$GITHUB_SHA" \
+            --previous "$RUNNER_TEMP/previous/zsvirt_${previous_version}_linux_amd64.tar.gz" "$previous_version" "$previous_commit"
+      - name: Prepare the two verified PowerShell repository packages
+        if: "!contains(github.ref_name, '-') && !contains(inputs.upgrade_from, '-')"
+        id: windows-packages
+        shell: bash
+        run: |
+          previous="$RUNNER_TEMP/previous/ZSVirt.PowerCLI.${PREVIOUS_TAG#v}.nupkg"
+          current="$RUNNER_TEMP/signed/ZSVirt.PowerCLI.${GITHUB_REF_NAME#v}.nupkg"
+          packages="$RUNNER_TEMP/windows-upgrade"
+          mkdir "$packages"
+          cp -- "$previous" "$current" "$packages/"
+          previous_sha=$(sha256sum -- "$previous" | cut -d ' ' -f 1)
+          current_sha=$(sha256sum -- "$current" | cut -d ' ' -f 1)
+          echo "previous-sha256=$previous_sha" >> "$GITHUB_OUTPUT"
+          echo "current-sha256=$current_sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: "!contains(github.ref_name, '-') && !contains(inputs.upgrade_from, '-')"
+        id: windows-artifact
+        with:
+          name: zsvirt-verified-windows-upgrade-packages
+          path: ${{ runner.temp }}/windows-upgrade/*.nupkg
+          if-no-files-found: error
+          retention-days: 1
+
+  verify-windows-upgrade:
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.destination == 'github' &&
+      inputs.upgrade_from != '' && !contains(github.ref_name, '-') && !contains(inputs.upgrade_from, '-')
+    needs: verify-release-upgrade
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          artifact-ids: ${{ needs.verify-release-upgrade.outputs.windows-artifact-id }}
+          path: ${{ runner.temp }}/windows-upgrade
+      - name: Check PowerShell installation, upgrade, rollback and removal
+        shell: pwsh
+        env:
+          PREVIOUS_TAG: ${{ inputs.upgrade_from }}
+          PREVIOUS_PACKAGE_SHA256: ${{ needs.verify-release-upgrade.outputs.previous-package-sha256 }}
+          CURRENT_PACKAGE_SHA256: ${{ needs.verify-release-upgrade.outputs.current-package-sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $packages = Join-Path $env:RUNNER_TEMP 'windows-upgrade'
+          $previous = Join-Path $packages "ZSVirt.PowerCLI.$($env:PREVIOUS_TAG.Substring(1)).nupkg"
+          $current = Join-Path $packages "ZSVirt.PowerCLI.$($env:GITHUB_REF_NAME.Substring(1)).nupkg"
+          if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ine $env:PREVIOUS_PACKAGE_SHA256 -or
+              (Get-FileHash -LiteralPath $current -Algorithm SHA256).Hash -ine $env:CURRENT_PACKAGE_SHA256) {
+            throw 'The Windows upgrade packages do not match the verified release assets.'
+          }
+          & ./powershell/packaging/Test-RepositoryLifecycle.ps1 -BaselinePackage $previous -UpgradePackage $current
+
+  publish-github:
+    if: >-
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.destination == 'github' &&
+          needs.sign.result == 'success' &&
+          (inputs.upgrade_from == '' || needs.verify-release-upgrade.result == 'success') &&
+          (inputs.upgrade_from == '' || contains(github.ref_name, '-') || contains(inputs.upgrade_from, '-') ||
+           needs.verify-windows-upgrade.result == 'success') }}
+    needs: [sign, verify-release-upgrade, verify-windows-upgrade]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_GPG_FINGERPRINT: ${{ vars.RELEASE_GPG_FINGERPRINT }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact-id }}
+          path: ${{ runner.temp }}/signed
+      - name: Verify the draft assets before publishing the existing tag
+        shell: bash
+        run: |
+          python3 scripts/package/publish_github.py --bundle "$RUNNER_TEMP/signed" \
+            --repo "$GITHUB_REPOSITORY" --tag "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" \
+            --fingerprint "$RELEASE_GPG_FINGERPRINT"
+      - name: Download and verify the GitHub release
+        shell: bash
+        run: |
+          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/published"
+          gh release view "$GITHUB_REF_NAME" --json body --jq .body > "$RUNNER_TEMP/published-notes.md"
+          python3 scripts/package/verify_release.py --bundle "$RUNNER_TEMP/published" \
+            --tag "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --fingerprint "$RELEASE_GPG_FINGERPRINT" \
+            --published-notes "$RUNNER_TEMP/published-notes.md"
+          cmp "$RUNNER_TEMP/signed/SHA256SUMS" "$RUNNER_TEMP/published/SHA256SUMS"
+          version=${GITHUB_REF_NAME#v}
+          python3 scripts/ci/check_install.py "$RUNNER_TEMP/published/zsvirt_${version}_linux_amd64.tar.gz" \
+            --version "$version" --commit "$GITHUB_SHA"
+
+  publish-gallery:
+    if: github.event_name == 'workflow_dispatch' && inputs.destination == 'gallery'
+    needs: release-request
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      package-sha256: ${{ steps.gallery.outputs.package-sha256 }}
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_GPG_FINGERPRINT: ${{ vars.RELEASE_GPG_FINGERPRINT }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify the stable GitHub release
+        shell: bash
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          state=$(gh release view "$GITHUB_REF_NAME" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')
+          test "$state" = false
+          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/published"
+          python3 scripts/package/verify_release.py --bundle "$RUNNER_TEMP/published" \
+            --tag "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --fingerprint "$RELEASE_GPG_FINGERPRINT"
+      - name: Publish the verified package and read it back
+        id: gallery
+        shell: pwsh
+        env:
+          PSGALLERY_API_KEY: ${{ secrets.PSGALLERY_API_KEY }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Get-Module -ListAvailable Microsoft.PowerShell.PSResourceGet | Where-Object Version -ge '1.2.0')) {
+            Install-Module Microsoft.PowerShell.PSResourceGet -RequiredVersion 1.2.0 -Repository PSGallery -Scope CurrentUser -Force
+          }
+          Import-Module Microsoft.PowerShell.PSResourceGet -MinimumVersion 1.2.0
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $packageName = "ZSVirt.PowerCLI.$version.nupkg"
+          $package = Join-Path $env:RUNNER_TEMP "published/$packageName"
+          $existing = Find-PSResource -Name ZSVirt.PowerCLI -Version $version -Repository PSGallery -ErrorAction SilentlyContinue
+          if (-not $existing) {
+            if ([string]::IsNullOrWhiteSpace($env:PSGALLERY_API_KEY)) { throw 'Set the PSGALLERY_API_KEY Actions secret.' }
+            Publish-PSResource -NupkgPath $package -Repository PSGallery -ApiKey $env:PSGALLERY_API_KEY
+          }
+          $saved = [System.IO.Directory]::CreateDirectory((Join-Path $env:RUNNER_TEMP 'gallery-readback')).FullName
+          for ($attempt = 0; $attempt -lt 20; $attempt++) {
+            try {
+              Save-PSResource -Name ZSVirt.PowerCLI -Version $version -Repository PSGallery -AsNupkg -TrustRepository -Path $saved
+              $files = @(Get-ChildItem -LiteralPath $saved -Filter '*.nupkg' -File)
+              if ($files.Count -ne 1 -or $files[0].Name -ine $packageName) { throw 'The expected Gallery package is unavailable.' }
+            } catch {
+              if ($attempt -eq 19) { throw }
+              Start-Sleep -Seconds 15
+              continue
+            }
+            $downloaded = $files[0].FullName
+            $hash = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash
+            if ((Get-FileHash -LiteralPath $downloaded -Algorithm SHA256).Hash -cne $hash) {
+              throw 'The Gallery package does not match the signed GitHub release package.'
+            }
+            Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "package-sha256=$hash"
+            Write-Output 'PowerShell Gallery package matches the signed GitHub release.'
+            break
+          }
+
+  verify-gallery-installation:
+    needs: publish-gallery
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify Gallery installation on native Windows
+        shell: pwsh
+        env:
+          PACKAGE_SHA256: ${{ needs.publish-gallery.outputs.package-sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & ./powershell/packaging/Test-RepositoryInstallation.ps1 -Repository PSGallery `
+            -Version $env:GITHUB_REF_NAME.Substring(1) -Commit $env:GITHUB_SHA -PackageSha256 $env:PACKAGE_SHA256

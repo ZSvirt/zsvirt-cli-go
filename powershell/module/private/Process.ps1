@@ -11,7 +11,8 @@ function Invoke-ZSVirtProcess {
         [ValidateRange(0.001, 3600)] [double] $TimeoutSeconds = 120,
         [System.Threading.CancellationToken] $CancellationToken = [System.Threading.CancellationToken]::None,
         [int] $StdoutLimit = 128MB,
-        [int] $StderrLimit = 8MB
+        [int] $StderrLimit = 8MB,
+        [string] $ApiTimeZone
     )
 
     if (-not [System.IO.Path]::IsPathFullyQualified($Path)) { throw 'CLI executable path must be absolute.' }
@@ -28,6 +29,7 @@ function Invoke-ZSVirtProcess {
     }
     if ($ConfigPath) { $info.Environment['ZSVIRT_CONFIG'] = $ConfigPath }
     if ($CAFile) { $info.Environment['ZSVIRT_CA_FILE'] = $CAFile }
+    if ($ApiTimeZone) { $info.Environment['ZSVIRT_API_TIMEZONE'] = $ApiTimeZone }
 
     $result = [ordered]@{ ExitCode = $null; Stdout = ''; Stderr = ''; TimedOut = $false; Canceled = $false; Failure = $null }
     $process = [System.Diagnostics.Process]::new()

@@ -17,15 +17,35 @@ import (
 )
 
 const (
-	Hosts      = "v1/hosts"
-	Instances  = "v1/vm-instances"
-	Zones      = "v1/zones"
-	Clusters   = "v1/clusters"
-	Volumes    = "v1/volumes"
-	VSwitches  = "v1/l2-networks/virtual-switch"
-	PortGroups = "v1/l3-networks/port-group"
-	NICs       = "v1/vm-instances/nics"
-	L3Networks = "v1/l3-networks"
+	Hosts                 = "v1/hosts"
+	Instances             = "v1/vm-instances"
+	CDROMs                = "v1/vm-instances/cdroms"
+	Zones                 = "v1/zones"
+	Clusters              = "v1/clusters"
+	Volumes               = "v1/volumes"
+	VolumeBackups         = "v1/volume-backups"
+	BackupStorages        = "v1/backup-storage"
+	Snapshots             = "v1/volume-snapshots"
+	SnapshotGroups        = "v1/volume-snapshots/group"
+	SnapshotTrees         = "v1/volume-snapshots/trees"
+	Images                = "v1/images"
+	InstanceOfferings     = "v1/instance-offerings"
+	DiskOfferings         = "v1/disk-offerings"
+	PrimaryStorages       = "v1/primary-storage"
+	LongJobs              = "v1/longjobs"
+	Audits                = "v1/zwatch/audit-records"
+	Events                = "v1/zwatch/event-records"
+	TagPatterns           = "v1/tags"
+	UserTags              = "v1/user-tags"
+	GlobalConfigs         = "v1/global-configurations"
+	VSwitches             = "v1/l2-networks/virtual-switch"
+	PortGroups            = "v1/l3-networks/port-group"
+	NICs                  = "v1/vm-instances/nics"
+	L3Networks            = "v1/l3-networks"
+	VirtualRouters        = "v1/vm-instances/appliances/virtual-routers"
+	VRouterRouteTables    = "v1/vrouter-route-tables"
+	VRouterRouteEntries   = "v1/vrouter-route-tables/route-entries"
+	VRouterRouteTableRefs = "v1/vrouter-route-tables/virtual-router-refs"
 )
 
 type Inventory map[string]any
@@ -95,16 +115,83 @@ func (c *InventoryClient) Page(ctx context.Context, resource string, params *par
 		page.Items = []Inventory{}
 	}
 	for _, row := range page.Items {
-		if row == nil || (params.Get("groupBy") == "" && !IsUUID(row.Text("uuid"))) {
-			return Page{}, output.Failure(output.API, "The inventory response contains a missing or invalid resource UUID.")
+		if row == nil || InventoryKey(resource, row) == "" {
+			field := "UUID"
+			if IdentityField(resource) == "id" {
+				field = "numeric ID"
+			}
+			return Page{}, output.Failure(output.API, "The inventory response contains a missing or invalid resource "+field+".")
 		}
 	}
 	return page, nil
 }
 
+func IdentityField(resource string) string {
+	switch resource {
+	case Audits, Events, GlobalConfigs:
+		return "id"
+	case LocalStorageRefs, AccountResources:
+		return "resourceUuid"
+	case RoleAccounts:
+		return "roleUuid"
+	case SecurityGroupNICs:
+		return "vmNicUuid"
+	case VRouterRouteTableRefs:
+		return "routeTableUuid"
+	default:
+		return "uuid"
+	}
+}
+
+func InventoryKey(resource string, row Inventory) string {
+	if resource == VRouterRouteTableRefs {
+		router, table := row.Text("virtualRouterVmUuid"), row.Text("routeTableUuid")
+		if !IsUUID(router) || !IsUUID(table) {
+			return ""
+		}
+		return strings.ToLower(router + "/" + table)
+	}
+	if resource == RoleAccounts {
+		role, account := row.Text("roleUuid"), row.Text("accountUuid")
+		group := row.Text("accountPermissionFrom")
+		if !IsUUID(role) || !IsUUID(account) || row["accountPermissionFrom"] != nil && !IsUUID(group) {
+			return ""
+		}
+		return strings.ToLower(account + "/" + role + "/" + group)
+	}
+	field := IdentityField(resource)
+	if field != "id" {
+		if id := row.Text(field); IsUUID(id) {
+			return strings.ToLower(id)
+		}
+		return ""
+	}
+	id, ok := row["id"].(int64)
+	if !ok || id < 0 {
+		return ""
+	}
+	return strconv.FormatInt(id, 10)
+}
+
 func (c *InventoryClient) Get(ctx context.Context, resource, uuid string) (Inventory, error) {
 	if !IsUUID(uuid) {
 		return nil, output.Failure(output.Usage, "Expected a resource UUID.")
+	}
+	if resource == PrimaryStorages {
+		// ZSVirt exposes primary storage inventory through the collection query.
+		params := param.NewQueryParam()
+		params.AddQ("uuid=" + uuid).Limit(2).ReplyWithCount(true)
+		page, err := c.Page(ctx, resource, &params)
+		if err != nil {
+			return nil, err
+		}
+		if *page.Total == 0 && len(page.Items) == 0 {
+			return nil, output.Failure(output.NotFound, "The requested resource was not found.")
+		}
+		if *page.Total != 1 || len(page.Items) != 1 || !strings.EqualFold(page.Items[0].Text("uuid"), uuid) {
+			return nil, output.Failure(output.API, "The primary storage query did not identify the requested UUID.")
+		}
+		return page.Items[0], nil
 	}
 	var document *jsonutils.JSONDict
 	if err := c.sdk.GetWithRespKey(ctx, resource, uuid, "", nil, &document); err != nil {

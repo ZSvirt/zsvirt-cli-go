@@ -2,7 +2,7 @@ $script:Connections = @{}
 $script:UUIDPattern = '\A(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})\z'
 
 function New-ZSVirtError {
-    param([string] $Code, [string] $Message, [object] $Target)
+    param([string] $Code, [string] $Message, [object] $Target, [switch] $OutcomeUnknown)
     $category = switch ($Code) {
         'invalid_arguments' { 'InvalidArgument' }
         'authentication_failed' { 'PermissionDenied' }
@@ -13,16 +13,19 @@ function New-ZSVirtError {
         'protocol' { 'InvalidData' }
         default { 'InvalidOperation' }
     }
+    $exception = [System.InvalidOperationException]::new($Message)
+    if ($OutcomeUnknown) { $exception.Data['ZSVirt.OutcomeUnknown'] = $true }
     return [System.Management.Automation.ErrorRecord]::new(
-        [System.InvalidOperationException]::new($Message),
+        $exception,
         "ZSVirt.$Code", [System.Management.Automation.ErrorCategory]::$category, $Target
     )
 }
 
 function Read-ZSVirtResult {
-    param($Result, [ValidateSet('Object','Array')] [string] $Shape, [object] $Target)
-    if ($Result.TimedOut) { throw (New-ZSVirtError timeout 'The zsvirt process exceeded its deadline.' $Target) }
-    if ($Result.Failure -or $Result.Canceled) { throw (New-ZSVirtError protocol 'The zsvirt process could not return a usable result.' $Target) }
+    param($Result, [ValidateSet('Object','Array')] [string] $Shape, [object] $Target, [string] $MutationOperation)
+    $tracksMutation = [bool] $MutationOperation
+    if ($Result.TimedOut) { throw (New-ZSVirtError timeout 'The zsvirt process exceeded its deadline.' $Target -OutcomeUnknown:$tracksMutation) }
+    if ($Result.Failure -or $Result.Canceled) { throw (New-ZSVirtError protocol 'The zsvirt process could not return a usable result.' $Target -OutcomeUnknown:$tracksMutation) }
     if ($Result.ExitCode -ne 0) {
         $code = switch ([int] $Result.ExitCode) {
             2 { 'invalid_arguments' }
@@ -43,16 +46,33 @@ function Read-ZSVirtResult {
         } catch {
             # Exit codes remain authoritative even when no diagnostic was returned.
         }
-        throw (New-ZSVirtError $code "zsvirt failed$phase with exit code $($Result.ExitCode)." $Target)
+        $outcomeUnknown = $false
+        if ($tracksMutation) {
+            $outcomeUnknown = $Result.ExitCode -in 9,130
+            try {
+                $receipt = ConvertFrom-Json -InputObject $Result.Stdout -AsHashtable -NoEnumerate -ErrorAction Stop
+                if ($receipt -is [System.Collections.IDictionary] -and $receipt['operation'] -ceq $MutationOperation) {
+                    $item = if (!$receipt.Contains('items')) { $receipt }
+                        elseif ($receipt['items'] -is [array] -and $receipt['items'].Count -eq 1) { $receipt['items'][0] }
+                    if ($item -is [System.Collections.IDictionary] -and $item['uuid'] -is [string] -and $item['uuid'] -ieq $Target -and
+                        $item['status'] -ceq 'failed' -and $item['outcome'] -ceq 'unknown') {
+                        $outcomeUnknown = $true
+                    }
+                }
+            } catch {
+                # Preflight failures do not return a mutation receipt.
+            }
+        }
+        throw (New-ZSVirtError $code "zsvirt failed$phase with exit code $($Result.ExitCode)." $Target -OutcomeUnknown:$outcomeUnknown)
     }
     try {
         $data = ConvertFrom-Json -InputObject $Result.Stdout -AsHashtable -NoEnumerate -Depth 64 -ErrorAction Stop
     } catch {
-        throw (New-ZSVirtError protocol 'zsvirt returned invalid JSON.' $Target)
+        throw (New-ZSVirtError protocol 'zsvirt returned invalid JSON.' $Target -OutcomeUnknown:$tracksMutation)
     }
     if (($Shape -eq 'Array' -and $data -isnot [array]) -or
         ($Shape -eq 'Object' -and $data -isnot [System.Collections.IDictionary])) {
-        throw (New-ZSVirtError protocol 'zsvirt returned an unexpected JSON shape.' $Target)
+        throw (New-ZSVirtError protocol 'zsvirt returned an unexpected JSON shape.' $Target -OutcomeUnknown:$tracksMutation)
     }
     return ,$data
 }
@@ -146,7 +166,7 @@ function Get-ZSVirtConnection {
 }
 
 function Get-ZSVirtObjectConnection {
-    param([object] $Object, [string] $Type, [object] $Server)
+    param([object] $Object, [string[]] $Type, [object] $Server)
     if ($null -eq $Object) {
         throw (New-ZSVirtError conflict 'The resource object is empty.')
     }
@@ -155,8 +175,11 @@ function Get-ZSVirtObjectConnection {
         $connection = $script:Connections[$key.Value]
         $identity = $null
         if ($connection.Objects.TryGetValue($Object.PSObject, [ref] $identity) -and
-            $identity.Type -ceq $Type -and $Object.Id -ceq $identity.Id) {
+            $identity.Type -cin $Type -and $Object.Id -ceq $identity.Id) {
             if ($null -eq $Server -or (Get-ZSVirtConnection $Server).Id -ceq $connection.Id) {
+                if ($identity.Type -ceq 'VM' -and $identity.Epoch -ne [long] $connection.VMEpochs[$identity.Id]) {
+                    throw (New-ZSVirtError conflict 'The VM object is stale. Query the VM again on the same connection.' $identity.Id)
+                }
                 return $connection
             }
         }
@@ -173,14 +196,21 @@ function Remove-ZSVirtConnection {
     }
 }
 
-function Invoke-ZSVirtConnected {
-    param($Connection, [string[]] $Arguments, [string] $Shape = 'Object', [double] $TimeoutSeconds = 30, [object] $Target)
+function Invoke-ZSVirtConnectedProcess {
+    param($Connection, [string[]] $Arguments, [double] $TimeoutSeconds)
     if ((Get-ZSVirtExecutableHash $Connection.CliPath) -cne $Connection.Hash) {
         throw (New-ZSVirtError conflict 'The zsvirt executable changed. Reconnect using the intended build.' $Connection.Id)
     }
     $arguments = @('--context', $Connection.Id, '--error-format', 'json', '-o', 'json') + $Arguments
-    $result = Invoke-ZSVirtProcess -Path $Connection.CliPath -ArgumentList $arguments -ConfigPath $Connection.ConfigPath -CAFile $Connection.CAFile -TimeoutSeconds $TimeoutSeconds
-    $data = Read-ZSVirtResult $result $Shape $Target
+    Invoke-ZSVirtProcess -Path $Connection.CliPath -ArgumentList $arguments -ConfigPath $Connection.ConfigPath `
+        -CAFile $Connection.CAFile -ApiTimeZone $Connection.ApiTimeZone -TimeoutSeconds $TimeoutSeconds
+}
+
+function Invoke-ZSVirtConnected {
+    param($Connection, [string[]] $Arguments, [string] $Shape = 'Object', [double] $TimeoutSeconds = 30,
+        [object] $Target, [string] $MutationOperation)
+    $result = Invoke-ZSVirtConnectedProcess $Connection $Arguments $TimeoutSeconds
+    $data = Read-ZSVirtResult $result $Shape $Target $MutationOperation
     return ,$data
 }
 
@@ -190,7 +220,8 @@ function Connect-ZSVirtServer {
         [Parameter(Mandatory, Position = 0)] [ValidateNotNullOrEmpty()] [string] $Server,
         [Parameter(Mandatory, ParameterSetName = 'Account')] [pscredential] $Credential,
         [Parameter(Mandatory, ParameterSetName = 'AccessKey')] [ValidateNotNullOrEmpty()] [string] $AccessKeyId,
-        [Parameter(Mandatory, ParameterSetName = 'AccessKey')] [securestring] $AccessKeySecret
+        [Parameter(Mandatory, ParameterSetName = 'AccessKey')] [securestring] $AccessKeySecret,
+        [Parameter(ParameterSetName = 'AccessKey')] [ValidateNotNullOrEmpty()] [string] $ApiTimeZone
     )
     $build = Resolve-ZSVirtBuild
     $path = $build.Path
@@ -213,7 +244,8 @@ function Connect-ZSVirtServer {
             $arguments += @('--username',$Credential.UserName,'--password-stdin','--save-password=false')
         }
         $bytes = [System.Text.UTF8Encoding]::new($false, $true).GetBytes($secret.GetNetworkCredential().Password)
-        $result = Invoke-ZSVirtProcess -Path $path -ArgumentList ($arguments + @('--',$Server)) -ConfigPath $config -CAFile $ca -StdinBytes $bytes -TimeoutSeconds 32
+        $result = Invoke-ZSVirtProcess -Path $path -ArgumentList ($arguments + @('--',$Server)) -ConfigPath $config `
+            -CAFile $ca -ApiTimeZone $ApiTimeZone -StdinBytes $bytes -TimeoutSeconds 32
         $login = Read-ZSVirtResult $result Object
         if ($login['context'] -cne $id -or -not [System.IO.File]::Exists($config)) {
             throw (New-ZSVirtError protocol 'zsvirt did not create the requested private context.')
@@ -224,8 +256,9 @@ function Connect-ZSVirtServer {
         }
         $connection = @{
             Id=$id; Endpoint=$Server; Public=$public; Directory=$directory; ConfigPath=$config
-            CliPath=$path; Hash=$build.Hash; CAFile=$ca
+            CliPath=$path; Hash=$build.Hash; CAFile=$ca; ApiTimeZone=$ApiTimeZone
             Objects=[System.Runtime.CompilerServices.ConditionalWeakTable[object,object]]::new()
+            VMEpochs=@{}
         }
         if ($keyAuth) {
             $null = Invoke-ZSVirtConnected $connection @('get','instances','--limit','1','--fields','uuid','--request-timeout','25s') Array

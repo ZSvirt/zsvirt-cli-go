@@ -50,6 +50,20 @@ func (r result) diagnostic(t *testing.T, code int, name string) {
 	}
 }
 
+func (r result) checkActionTable(t *testing.T, columns string, values ...string) {
+	t.Helper()
+	r.check(t, 0)
+	lines := strings.Split(strings.TrimSpace(r.out), "\n")
+	if len(lines) != len(values)+1 || strings.Join(strings.Fields(lines[0]), " ") != columns || r.err != "" {
+		t.Fatalf("unexpected result table: stdout=%q stderr=%q", r.out, r.err)
+	}
+	for i, value := range values {
+		if got := strings.Join(strings.Fields(lines[i+1]), " "); got != value {
+			t.Fatalf("unexpected row %d: got %q, expected %q", i+1, got, value)
+		}
+	}
+}
+
 func hasManagementTransport() bool {
 	_, ok := any(sdk.DefaultZSConfig("manager.example.test")).(interface {
 		WithAPITransport(string, *http.Transport) *sdk.ZSConfig
@@ -67,6 +81,39 @@ func requireManagementTransport(t *testing.T) {
 		t.Fatal(reason)
 	}
 	t.Skip(reason)
+}
+
+func TestManagementSDKTransport(t *testing.T) {
+	requireManagementTransport(t)
+}
+
+func TestActionGroupFlagPlacement(t *testing.T) {
+	run := testCLI(t, t.TempDir())
+	for _, action := range []struct{ group, leaf string }{
+		{"instance", "start"}, {"update", "instance"}, {"snapshot", "create"}, {"volume", "resize"},
+		{"image", "sync"}, {"host", "add-kvm"}, {"primary-storage", "add-local"}, {"backup-storage", "add-image-store"},
+		{"global-config", "set"}, {"security-group", "attach-l3"}, {"eip", "attach"},
+		{"port-forwarding", "detach"}, {"load-balancer", "add-nic"}, {"job", "resume"},
+		{"create", "instance"}, {"delete", "instance"}, {"expunge", "volume"},
+	} {
+		t.Run(action.group, func(t *testing.T) {
+			flags := []string{"--dry-run"}
+			switch action.group {
+			case "job":
+			case "create", "delete", "expunge":
+				flags = append(flags, "-v")
+			default:
+				flags = append(flags, "--fields", "uuid")
+			}
+			before := run("", append(append([]string{action.group}, flags...), action.leaf, "--help")...)
+			after := run("", append([]string{action.group, action.leaf, "--help"}, flags...)...)
+			before.check(t, 0)
+			after.check(t, 0)
+			if before.out != after.out || before.err != after.err || !strings.Contains(before.out, "Usage:") {
+				t.Fatal("flag location changed the selected command or its help")
+			}
+		})
+	}
 }
 
 func testCLI(t *testing.T, dir string) func(string, ...string) result {

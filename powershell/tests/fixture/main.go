@@ -61,6 +61,13 @@ func main() {
 		printJSON(object{"context": value(args, "--context"), "action": "logout"})
 		return
 	}
+	if slices.Contains(args, "monitor") && slices.Contains(args, "usage") {
+		if value(args, "--section") != "load" {
+			fail(2, "invalid_arguments")
+		}
+		printJSON(object{"load": object{"connectedHosts": 1, "sampledHosts": 0, "cpuPercent": nil, "memoryPercent": nil}})
+		return
+	}
 	if index := slices.Index(args, "get"); index >= 0 {
 		kind := args[index+1]
 		rows := []object{}

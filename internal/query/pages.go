@@ -2,7 +2,6 @@ package query
 
 import (
 	"context"
-	"strings"
 
 	"github.com/terraform-zstack-modules/zsphere-sdk-go/pkg/param"
 	"github.com/terraform-zstack-modules/zsvirt-cli-go/internal/management"
@@ -18,7 +17,7 @@ func Run(ctx context.Context, client *management.InventoryClient, resource strin
 	}
 	params.Limit(limit).ReplyWithCount(true)
 	if params.Get("sort") == "" {
-		params.Sort("+uuid")
+		params.Sort("+" + management.IdentityField(resource))
 	}
 	result := management.Page{Items: []management.Inventory{}}
 	seen := map[string]bool{}
@@ -34,7 +33,7 @@ func Run(ctx context.Context, client *management.InventoryClient, resource strin
 			return management.Page{}, output.Failure(output.API, "The server returned inconsistent pagination totals.")
 		}
 		for _, row := range page.Items {
-			if id := strings.ToLower(row.Text("uuid")); id != "" {
+			if id := management.InventoryKey(resource, row); id != "" {
 				if seen[id] {
 					return management.Page{}, output.Failure(output.API, "The server repeated a resource across pages.")
 				}
