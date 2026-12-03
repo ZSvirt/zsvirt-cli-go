@@ -384,11 +384,14 @@ jobs:
           gh release download "$RELEASE_TAG" --dir "$RUNNER_TEMP/published"
           python3 scripts/package/verify_release.py --bundle "$RUNNER_TEMP/published" \
             --tag "$RELEASE_TAG" --commit "$RELEASE_COMMIT" --fingerprint "$RELEASE_GPG_FINGERPRINT"
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
       - name: Publish the verified package and read it back
         id: gallery
         shell: pwsh
         env:
-          PSGALLERY_API_KEY: ${{ secrets.PSGALLERY_API_KEY }}
+          NUGET_API_KEY: ${{ secrets.PSGALLERY_API_KEY }}
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not (Get-Module -ListAvailable Microsoft.PowerShell.PSResourceGet | Where-Object Version -ge '1.2.0')) {
@@ -400,12 +403,17 @@ jobs:
           $package = Join-Path $env:RUNNER_TEMP "published/$packageName"
           $existing = Find-PSResource -Name ZSVirt.PowerCLI -Version $version -Repository PSGallery -ErrorAction SilentlyContinue
           if (-not $existing) {
-            if ([string]::IsNullOrWhiteSpace($env:PSGALLERY_API_KEY)) { throw 'Set the PSGALLERY_API_KEY Actions secret.' }
-            $status = "X-NuGet-ApiKey: $env:PSGALLERY_API_KEY" | curl --http1.1 --silent --show-error `
-              --max-time 120 --output /dev/null --write-out '%{http_code}' --header '@-' --request PUT `
-              --form "package=@$package;type=application/octet-stream" 'https://www.powershellgallery.com/api/v2/package/'
-            if ($LASTEXITCODE -ne 0 -or $status -notmatch '^(2[0-9]{2}|409)$') {
-              throw "PowerShell Gallery upload failed (HTTP $status)."
+            if ([string]::IsNullOrWhiteSpace($env:NUGET_API_KEY)) { throw 'Set the PSGALLERY_API_KEY Actions secret.' }
+            $push = dotnet nuget push $package --source 'https://www.powershellgallery.com/api/v2/package/' `
+              --no-service-endpoint --no-symbols --skip-duplicate --force-english-output --timeout 120 2>&1 | Out-String
+            if ($LASTEXITCODE -ne 0) {
+              if ($push -match '(?i)client version.+(?:required|higher)') {
+                throw 'PowerShell Gallery requires a different NuGet client version.'
+              }
+              if ($push -match '(?i)response status code does not indicate success:\s*(\d{3})') {
+                throw "PowerShell Gallery NuGet upload failed (HTTP $($Matches[1]))."
+              }
+              throw 'NuGet could not upload the verified package to PowerShell Gallery.'
             }
           }
           $saved = [System.IO.Directory]::CreateDirectory((Join-Path $env:RUNNER_TEMP 'gallery-readback')).FullName
