@@ -35,6 +35,19 @@ class ReleaseRequestTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "trusted release key"):
             check_request("gallery", "tag", "v1.2.3", "", False, "")
 
+    def test_gallery_can_retry_an_existing_release_from_the_default_branch(self):
+        check_request("gallery", "branch", "trunk", "", False, TRUSTED,
+                      gallery_tag="v1.2.3", default_branch="trunk")
+        with self.assertRaisesRegex(ValueError, "stable version"):
+            check_request("gallery", "branch", "trunk", "", False, TRUSTED,
+                          gallery_tag="v1.2.3-rc.1", default_branch="trunk")
+        for destination, ref_type, ref_name in (("gallery", "branch", "review"), ("gallery", "tag", "v1.2.4"),
+                                                ("github", "branch", "trunk"), ("candidate", "branch", "trunk")):
+            with self.subTest(destination=destination, ref_type=ref_type, ref_name=ref_name):
+                with self.assertRaisesRegex(ValueError, "default branch with the Gallery destination"):
+                    check_request(destination, ref_type, ref_name, "", True, TRUSTED,
+                                  gallery_tag="v1.2.3", default_branch="trunk")
+
     def test_invalid_tag_and_invalid_upgrade_stop_the_request(self):
         with self.assertRaisesRegex(ValueError, "version tag"):
             check_request("candidate", "tag", "v01.2.3", "", True, TRUSTED)
