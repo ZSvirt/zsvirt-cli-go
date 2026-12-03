@@ -12,25 +12,46 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
+UNIX_INSTALLER = ROOT / "scripts/install.sh"
+POWERSHELL_INSTALLER = ROOT / "powershell/packaging/Install-Offline.ps1"
+RELEASE_NOTES = "docs/release-notes.md"
 TARGETS = (("linux", "amd64"), ("linux", "arm64"), ("darwin", "amd64"), ("darwin", "arm64"), ("windows", "amd64"))
+CLI_DOCUMENTS = (
+    "README.md", "README.zh-CN.md",
+    "docs/README.md", "docs/README.zh-CN.md",
+    RELEASE_NOTES,
+    "docs/usage-en.md", "docs/usage-zh.md",
+    "docs/agents.en.md", "docs/agents.md",
+    "docs/reference/baseline.md",
+    "docs/reference/commands.md", "docs/reference/commands.json",
+    "examples/README.en.md", "examples/README.md",
+    "powershell/README.md", "powershell/README.zh-CN.md",
+)
 MODULE_FILES = (
     "module/ZSVirt.PowerCLI.psd1",
     "module/ZSVirt.PowerCLI.psm1",
     "module/private/Connection.ps1",
     "module/private/Inventory.ps1",
+    "module/private/Catalog.ps1",
     "module/private/Lifecycle.ps1",
     "module/private/Process.ps1",
+    "module/private/Storage.ps1",
+    "module/private/Jobs.ps1",
     "compatibility/ZSVirt.PowerCLI.Compatibility.psd1",
     "compatibility/ZSVirt.PowerCLI.Compatibility.psm1",
 )
 
 
-def sha256(path):
+def stream_sha256(stream):
     digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1048576), b""):
-            digest.update(chunk)
+    for chunk in iter(lambda: stream.read(1048576), b""):
+        digest.update(chunk)
     return digest.hexdigest()
+
+
+def sha256(path):
+    with path.open("rb") as stream:
+        return stream_sha256(stream)
 
 
 def archive(destination, files):
@@ -42,7 +63,7 @@ def archive(destination, files):
         with tarfile.open(destination, "w:gz") as package:
             for name, source in files.items():
                 entry = package.gettarinfo(source, arcname=name)
-                entry.mode = 0o755 if name == "zsvirt" else 0o644
+                entry.mode = 0o755 if name in ("zsvirt", UNIX_INSTALLER.name) else 0o644
                 with source.open("rb") as stream:
                     package.addfile(entry, stream)
 
@@ -61,6 +82,8 @@ def module_archive(destination, build_root, binary, version, commit):
         f"module/bin/{binary.name}": binary,
         "LICENSE": ROOT / "LICENSE",
         "README.md": ROOT / "powershell/README.md",
+        "README.zh-CN.md": ROOT / "powershell/README.zh-CN.md",
+        POWERSHELL_INSTALLER.name: POWERSHELL_INSTALLER,
     }
     for name in MODULE_FILES:
         source = ROOT / "powershell" / name
@@ -112,7 +135,11 @@ def main():
             build(version, args.commit, operating_system, architecture, binary)
             extension = "zip" if operating_system == "windows" else "tar.gz"
             destination = output / f"zsvirt_{version}_{platform}.{extension}"
-            archive(destination, {name: binary, "LICENSE": ROOT / "LICENSE", "README.md": ROOT / "README.md"})
+            files = {path: ROOT / path for path in CLI_DOCUMENTS}
+            files.update({name: binary, "LICENSE": ROOT / "LICENSE"})
+            if operating_system != "windows":
+                files[UNIX_INSTALLER.name] = UNIX_INSTALLER
+            archive(destination, files)
             published.append(destination)
             if operating_system == "windows":
                 destination = output / f"zsvirt-powershell_{version}_{platform}.zip"

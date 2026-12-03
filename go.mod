@@ -5,7 +5,7 @@ go 1.22.0
 require (
 	github.com/gofrs/flock v0.12.1
 	github.com/spf13/cobra v1.9.1
-	github.com/terraform-zstack-modules/zsphere-sdk-go v1.1.2
+	github.com/terraform-zstack-modules/zsphere-sdk-go v1.1.3
 	golang.org/x/term v0.24.0
 	gopkg.in/yaml.v3 v3.0.1
 )

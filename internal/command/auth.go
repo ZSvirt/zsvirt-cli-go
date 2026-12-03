@@ -68,6 +68,11 @@ func (o *options) login(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	if entry.Type() == config.AccessKey {
+		if _, err := management.AccessKeyTimeZone(); err != nil {
+			return err
+		}
+	}
 	ctx, cancel := context.WithTimeout(cmd.Context(), authTimeout)
 	defer cancel()
 	if entry.Type() == config.Account {

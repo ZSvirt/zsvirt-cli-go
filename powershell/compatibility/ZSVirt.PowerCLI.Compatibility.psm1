@@ -10,7 +10,11 @@ foreach ($command in (Get-Command -All -ListImported)) {
         throw "ZSVirt.CompatibilityConflict: '$($command.Name)' is already loaded. Use a separate PowerShell session."
     }
 }
-$nativeManifest = Join-Path (Split-Path -Parent $PSScriptRoot) 'module/ZSVirt.PowerCLI.psd1'
+$packageRoot = Split-Path -Parent $PSScriptRoot
+$nativeManifest = Join-Path $packageRoot 'ZSVirt.PowerCLI.psd1'
+if (-not (Test-Path -LiteralPath $nativeManifest -PathType Leaf)) {
+    $nativeManifest = Join-Path $packageRoot 'module/ZSVirt.PowerCLI.psd1'
+}
 Import-Module -Name $nativeManifest -Scope Local -ErrorAction Stop
 
 function Connect-VIServer {

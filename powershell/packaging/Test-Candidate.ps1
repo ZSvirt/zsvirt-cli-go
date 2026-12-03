@@ -17,12 +17,50 @@ try {
     Expand-Archive -LiteralPath $Archive -DestinationPath $temporary.FullName
     $root = Join-Path $temporary.FullName 'module'
     $manifest = Join-Path $root 'ZSVirt.PowerCLI.psd1'
+    $compatibility = Join-Path $temporary.FullName 'compatibility/ZSVirt.PowerCLI.Compatibility.psd1'
     $expectedModuleVersion = ($Version -split '-',2)[0]
     if ((Test-ModuleManifest -Path $manifest).Version.ToString() -cne $expectedModuleVersion) {
         throw 'Module manifest version does not match the candidate.'
     }
+    if ($Version -ceq $expectedModuleVersion) {
+        $installer = Join-Path $temporary.FullName 'Install-Offline.ps1'
+        $installRoot = Join-Path $temporary.FullName 'offline modules'
+        $digest = (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash
+        $arguments = @{ Archive = $Archive; ModuleDirectory = $installRoot }
+        $badDigest = '0' * 64
+        try { $null = & $installer @arguments -ArchiveSha256 $badDigest; throw 'Invalid digest was accepted.' }
+        catch { if ($_.Exception.Message -cnotlike '*archive SHA-256 does not match*') { throw } }
+        if (Test-Path -LiteralPath $installRoot) { throw 'Checksum failure created an installation directory.' }
+        $invalidArchive = Join-Path $temporary.FullName 'invalid.zip'
+        [IO.File]::Copy((Resolve-Path -LiteralPath $Archive).ProviderPath, $invalidArchive)
+        $zip = [IO.Compression.ZipFile]::Open($invalidArchive, [IO.Compression.ZipArchiveMode]::Update)
+        try { $null = $zip.CreateEntry('module/../invalid.ps1') }
+        finally { $zip.Dispose() }
+        $invalidDigest = (Get-FileHash -LiteralPath $invalidArchive -Algorithm SHA256).Hash
+        try {
+            $null = & $installer -Archive $invalidArchive -ModuleDirectory $installRoot -ArchiveSha256 $invalidDigest
+            throw 'Unexpected archive entry was accepted.'
+        } catch { if ($_.Exception.Message -cnotlike '*unexpected or duplicate file*') { throw } }
+        if (Test-Path -LiteralPath $installRoot) { throw 'Invalid archive layout created an installation directory.' }
+        $installedManifest = & $installer @arguments -ArchiveSha256 $digest
+        $root = Join-Path $installRoot "ZSVirt.PowerCLI/$Version"
+        $manifest = Join-Path $root 'ZSVirt.PowerCLI.psd1'
+        $compatibility = Join-Path $root 'compatibility/ZSVirt.PowerCLI.Compatibility.psd1'
+        if ($installedManifest -cne $manifest -or !(Test-Path -LiteralPath $manifest -PathType Leaf)) {
+            throw 'Offline installation did not return its versioned manifest.'
+        }
+        $marker = Join-Path $root 'existing-version-marker'
+        [IO.File]::WriteAllText($marker, 'preserve')
+        try { $null = & $installer @arguments -ArchiveSha256 $digest; throw 'Existing module version was replaced.' }
+        catch { if ($_.Exception.Message -cnotlike '*version is already installed*') { throw } }
+        if ([IO.File]::ReadAllText($marker) -cne 'preserve' -or
+            @(Get-ChildItem -LiteralPath $installRoot -Force -Filter '.zsvirt-offline-*').Count -ne 0) {
+            throw 'Offline installation changed an existing version or left staging data.'
+        }
+        Write-Output 'Offline ZIP installation, checksum rejection and version preservation passed.'
+    }
     $module = Import-Module -Name $manifest -PassThru
-    Import-Module (Join-Path $temporary.FullName 'compatibility/ZSVirt.PowerCLI.Compatibility.psd1')
+    Import-Module $compatibility
     $build = & $module { Resolve-ZSVirtBuild }
     if ($build.Version -cne $Version -or $build.Commit -cne $Commit) {
         throw 'Bundled CLI identity does not match the candidate.'

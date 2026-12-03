@@ -31,7 +31,11 @@ Describe 'ZSVirt PowerCLI source modules' {
     It 'imports native commands without launching a process and keeps compatibility opt-in' {
         Import-Module $script:native -ErrorAction Stop
         @(Get-Calls).Count | Should -Be 0
-        @(Get-Command -Module ZSVirt.PowerCLI).Count | Should -Be 8
+        $commands = @(Get-Command -Module ZSVirt.PowerCLI)
+        $commands.Count | Should -Be 59
+        $commands.Name | Should -Contain 'Get-ZSVirtAccountGroup'
+        $commands.Name | Should -Contain 'Get-ZSVirtL2Network'
+        $commands.Name | Should -Contain 'Get-ZSVirtL3Network'
         Get-Command -ListImported | Where-Object Name -eq 'Get-VM' | Should -BeNullOrEmpty
     }
 
@@ -43,6 +47,22 @@ Describe 'ZSVirt PowerCLI source modules' {
             @(Get-Calls).Count | Should -Be 0
         } finally {
             Remove-Item -LiteralPath Function:Get-VM
+        }
+    }
+
+    It 'returns the requested monitoring section with its connection identity' {
+        $connection = Open-TestConnection
+        try {
+            $result = Get-ZSVirtUsage -Section Load -Server $connection -ErrorAction Stop
+            $result.ConnectionId | Should -Be $connection.Id
+            $result.Load['connectedHosts'] | Should -Be 1
+            $result.Load['cpuPercent'] | Should -BeNullOrEmpty
+            $result.Capacity | Should -BeNullOrEmpty
+            $call = Get-Calls monitor | Select-Object -Last 1
+            $call.args | Should -Contain '--context'
+            $call.args | Should -Contain 'load'
+        } finally {
+            Disconnect-ZSVirtServer $connection
         }
     }
 }
@@ -212,6 +232,10 @@ finally { Disconnect-VIServer $server }
             $wait = Get-Calls wait | Select-Object -Last 1
             $wait.args | Should -Contain 'Running'
             $wait.args | Should -Contain '--uuid-only'
+            ($started | Wait-ZSVirtVM).Id | Should -Be $script:firstVM
+            $wait = Get-Calls wait | Select-Object -Last 1
+            $wait.args | Should -Contain '--interval'
+            $wait.args | Should -Contain '2s'
         } finally {
             $env:EPIC5_FIXTURE_FAULT = ''
             Disconnect-ZSVirtServer $a
@@ -237,6 +261,26 @@ finally { Disconnect-VIServer $server }
         } finally {
             $env:EPIC5_FIXTURE_FAULT = ''
             Disconnect-ZSVirtServer $a
+        }
+    }
+
+    It 'rejects a terminal job observation with an invalid identity' {
+        $module = Import-Module $script:native -PassThru
+        $checked = & $module {
+            param($expected, $other)
+            foreach ($invalidId in $other, (,$expected)) {
+                $receipt = @{resourceType='long-job'; uuid=$invalidId; state='Failed'}
+                $result = [pscustomobject] @{
+                    ExitCode=5; Stdout=($receipt | ConvertTo-Json -Compress); TimedOut=$false; Failure=$null; Canceled=$false
+                }
+                try { Read-ZSVirtLongJobWaitResult $result $expected 'Succeeded' } catch { $_ }
+            }
+        } $script:firstVM $script:secondVM
+        @($checked).Count | Should -Be 2
+        foreach ($record in $checked) {
+            $record.FullyQualifiedErrorId | Should -BeLike 'ZSVirt.protocol*'
+            $record.TargetObject | Should -Be $script:firstVM
+            $record.Exception.Data['ZSVirt.JobState'] | Should -BeNullOrEmpty
         }
     }
 

@@ -36,6 +36,31 @@ func simpleListRow(row management.Inventory, resource string, schema []string) m
 	return result
 }
 
+func networkCatalogRow(row management.Inventory, resource string, schema []string) (management.Inventory, error) {
+	result := simpleListRow(row, resource, schema)
+	if resource == management.L2Networks {
+		if result["vlan"] == nil {
+			virtualID, _ := row["virtualNetworkId"].(int64)
+			result["vlan"] = virtualID
+		}
+		return result, nil
+	}
+	servers, ok := row["dns"].([]any)
+	if !ok && row["dns"] != nil {
+		return nil, output.Failure(output.API, "The Layer 3 network returned an invalid DNS list.")
+	}
+	addresses := make([]string, 0, len(servers))
+	for _, item := range servers {
+		address, ok := item.(string)
+		if !ok {
+			return nil, output.Failure(output.API, "The Layer 3 network returned an invalid DNS entry.")
+		}
+		addresses = append(addresses, address)
+	}
+	result["dns"] = strings.Join(addresses, ",")
+	return result, nil
+}
+
 func (o *options) describeNICCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "nic <uuid>", Short: "Show a VM NIC and its port group and vSwitch", Args: cobra.ExactArgs(1)}
 	timeout := cmd.Flags().Duration("request-timeout", authTimeout, "Deadline for NIC and related resource queries")

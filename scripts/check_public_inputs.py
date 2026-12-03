@@ -19,7 +19,8 @@ ASSIGNMENT = re.compile(
     re.I,
 )
 SAFE_EXAMPLES = re.compile(
-    r"^(?:\*+|<[^>]+>|\$\S+|\${[^}]+}|null|none|true|false|"
+    r"^(?:\*+|<[^>]+>|\$\S+|\${[^}]+}|\$\{\{[ \t]*github\.token[ \t]*\}\}|"
+    r"null|none|true|false|"
     r"(?:example|placeholder|synthetic)(?:[-_][\w-]+)?)$",
     re.I,
 )

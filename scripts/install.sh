@@ -2,8 +2,20 @@
 # Install only into a free slot and identify our file by its ownership link.
 set -eu
 
+case "$#:${1-}" in
+    3:install|2:uninstall) ;;
+    *)
+        printf '%s\n' 'Usage: install.sh install DIRECTORY BINARY or install.sh uninstall DIRECTORY' >&2
+        exit 2
+        ;;
+esac
+
 action=$1
 directory=$2
+if [ -z "$directory" ]; then
+    printf '%s\n' 'Specify a nonempty installation directory.' >&2
+    exit 2
+fi
 target="$directory/zsvirt"
 owner="$directory/.zsvirt-cli-go-installed"
 
@@ -21,7 +33,7 @@ case "$action" in
                 exit 0
             fi
             if owned; then
-                printf '%s\n' 'zsvirt is already installed here. Run make uninstall with the same prefix before installing a new build.' >&2
+                printf '%s\n' 'zsvirt is already installed here. Uninstall it from this directory before installing a new build.' >&2
             else
                 printf '%s\n' 'The install path already has a zsvirt entry. Choose a different install prefix.' >&2
             fi

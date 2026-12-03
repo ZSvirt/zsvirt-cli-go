@@ -11,6 +11,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
+	_ "time/tzdata"
 	"unicode"
 
 	sdk "github.com/terraform-zstack-modules/zsphere-sdk-go/pkg/client"
@@ -69,7 +71,19 @@ func ParseEndpoint(raw string) (Endpoint, error) {
 	return Endpoint{u.Scheme, host, port}, nil
 }
 
-func newClient(endpoint Endpoint, configure func(*sdk.ZSConfig)) (*sdk.ZSClient, error) {
+func AccessKeyTimeZone() (*time.Location, error) {
+	name := os.Getenv("ZSVIRT_API_TIMEZONE")
+	if name == "" {
+		return nil, nil
+	}
+	zone, err := time.LoadLocation(name)
+	if err != nil {
+		return nil, output.Failure(output.Usage, "Set ZSVIRT_API_TIMEZONE to a valid IANA time zone.")
+	}
+	return zone, nil
+}
+
+func newClient(endpoint Endpoint, accessKeyZone *time.Location, configure func(*sdk.ZSConfig)) (*sdk.ZSClient, error) {
 	settings := sdk.NewZSConfig(endpoint.Host, endpoint.Port, "zstack")
 	// Keep the offline CLI buildable against the reference tag during the SDK
 	// rollout. Networking requires the upstream opt-in secure transport.
@@ -78,6 +92,15 @@ func newClient(endpoint Endpoint, configure func(*sdk.ZSConfig)) (*sdk.ZSClient,
 	})
 	if !ok {
 		return nil, output.Failure(output.General, "This build lacks the SDK management transport required for network commands.")
+	}
+	if accessKeyZone != nil {
+		zoned, ok := any(settings).(interface {
+			WithAccessKeyTimeZone(*time.Location) *sdk.ZSConfig
+		})
+		if !ok {
+			return nil, output.Failure(output.General, "This build lacks SDK access key time zone support.")
+		}
+		zoned.WithAccessKeyTimeZone(accessKeyZone)
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	if endpoint.Scheme == "https" {
@@ -99,7 +122,7 @@ func newClient(endpoint Endpoint, configure func(*sdk.ZSConfig)) (*sdk.ZSClient,
 }
 
 func Login(ctx context.Context, endpoint Endpoint, username, password string) (string, error) {
-	client, err := newClient(endpoint, func(settings *sdk.ZSConfig) { settings.LoginAccount(username, password) })
+	client, err := newClient(endpoint, nil, func(settings *sdk.ZSConfig) { settings.LoginAccount(username, password) })
 	if err != nil {
 		return "", err
 	}
@@ -125,7 +148,15 @@ func Revoke(ctx context.Context, endpoint Endpoint, entry config.Context) error 
 }
 
 func savedClient(endpoint Endpoint, entry config.Context, readOnly bool) (*sdk.ZSClient, error) {
-	client, err := newClient(endpoint, func(settings *sdk.ZSConfig) {
+	var accessKeyZone *time.Location
+	if entry.Type() == config.AccessKey {
+		var err error
+		accessKeyZone, err = AccessKeyTimeZone()
+		if err != nil {
+			return nil, err
+		}
+	}
+	client, err := newClient(endpoint, accessKeyZone, func(settings *sdk.ZSConfig) {
 		settings.ReadOnly(readOnly)
 		if entry.Type() == config.AccessKey {
 			settings.AccessKey(entry.AccessKeyID, entry.AccessKeySecret)
@@ -190,7 +221,7 @@ func apiError(ctx context.Context, err error) error {
 	}
 	var response *httputils.JSONClientError
 	if errors.As(err, &response) {
-		if response.Data.Id == "ID.1000" || response.Data.Id == "ID.1002" || response.Class == "ID.1000" || response.Class == "ID.1002" {
+		if deniedServiceCode(response.Data.Id) || deniedServiceCode(response.Class) {
 			return output.Failure(output.Auth, "Authentication or permission check failed.")
 		}
 		switch response.Code {
@@ -209,4 +240,13 @@ func apiError(ctx context.Context, err error) error {
 		}
 	}
 	return output.Failure(output.API, "The API rejected the request or returned an invalid response.")
+}
+
+func deniedServiceCode(code string) bool {
+	switch code {
+	case "ID.1000", "ID.1002", "SYS.1018", "SYS.1019":
+		return true
+	default:
+		return false
+	}
 }

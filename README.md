@@ -1,98 +1,109 @@
 # ZSVirt CLI for Go
 
-面向 ZSVirt 运维、PowerShell 用户和 AI Agent 的独立命令行项目。仓库名为 `zsvirt-cli-go`，计划发布的命令为 `zsvirt`（Windows 为 `zsvirt.exe`）。当前已实现命令发现、连接管理、Host/VM 查询、单台 VM 启动与状态等待，以及网络资源关系查询。
+[English](README.md) · [简体中文](README.zh-CN.md)
 
-| 使用方式 | 设计目标 |
-| --- | --- |
-| 交互式 CLI | 使用 context 切换环境，以 `get` 查询、`describe` 查看单个资源，按资源执行生命周期操作。 |
-| 脚本和 Agent | 使用稳定的 JSON、退出码、分页和明确的写确认。 |
-| PowerShell | 原生模块输出可用于管道的对象，按明确的命令、参数和行为清单兼容 PowerCLI 脚本。 |
-| 网络管理 | 以 vSwitch 和端口组组织网络，按资源身份关联虚机网卡。 |
+`zsvirt` manages ZSVirt resources from a terminal, an agent, or PowerShell. Use connection contexts for inventory, VM and storage operations, native vSwitch and port group management, account and role lookups, and monitoring and task queries. The PowerShell module exposes selected operations through objects and pipelines and provides eight optional PowerCLI compatibility commands.
 
-命令风格和功能覆盖以上游 CLI 为参照，管理接口通过 ZSVirt 对应的 Go SDK 调用。项目约定包含开发顺序、测试数据边界和能力验收标准。[开发原则](AGENTS.md) · [SDK](https://github.com/terraform-zstack-modules/zsphere-sdk-go) · [参考 CLI](https://github.com/terraform-zstack-modules/zstack-cli-go)
+| Topic | English | 简体中文 |
+| --- | --- | --- |
+| Documentation | [Index](docs/README.md) | [目录](docs/README.zh-CN.md) |
+| CLI | [User guide](docs/usage-en.md) | [使用手册](docs/usage-zh.md) |
+| PowerShell | [Module guide](powershell/README.md) | [模块指南](powershell/README.zh-CN.md) |
+| Agent workflows | [Agent guide](docs/agents.en.md) | [Agent 指南](docs/agents.md) |
+| Examples | [Examples](examples/README.en.md) | [操作示例](examples/README.md) |
+| Release notes | [English](docs/release-notes.md#english) | [简体中文](docs/release-notes.md#简体中文) |
 
-Sandbox CLI 暂缓，待对应的 ZSVirt Go 实现和 SDK 就绪。
+The [command reference](docs/reference/commands.md) and [JSON index](docs/reference/commands.json) are generated from the CLI help. Use the help from your installed version to check its flags and defaults.
 
-## 开发构建与使用
+## Build and install
 
-需要 Go 1.22+。macOS 26 上可使用与 macOS CI 和候选包构建一致的 Go 1.26.x。离线构建使用固定的管理 SDK 版本。
+Use Go 1.22 or later. The macOS CI and candidate packages use Go 1.26.x for compatibility with macOS 26.
 
 ```sh
-GOWORK=off go build -o .local/bin/zsvirt ./cmd/zsvirt
+GOWORK=off make build
 .local/bin/zsvirt --help
 .local/bin/zsvirt version -o json
-.local/bin/zsvirt completion zsh
 ```
 
-在 macOS 或 Linux 上可用 `make install PREFIX=<安装前缀>` 安装。使用相同前缀运行 `make uninstall` 即可移除本项目安装的文件。如该前缀已有同名命令，请选择另一安装前缀并通过完整路径调用。Windows 构建时输出文件名为 `zsvirt.exe`。
+Windows uses `zsvirt.exe`. On Linux and macOS, use `make install PREFIX=<prefix>` and `make uninstall PREFIX=<prefix>` to manage a source installation. Choose a different prefix if the destination already contains a command named `zsvirt`.
 
-默认配置位于 `~/.zsvirt-cli/config.yaml`，可用 `ZSVIRT_CONFIG` 指定独立路径。使用 `--context <name>` 选择单次连接，使用 `config use-context <name>` 修改默认连接。以下命令中的登录密码通过 stdin 提供。
+The build pins management SDK `v1.1.3`, which provides the HTTP transport for online commands and the submission receipts for resource changes. You can build from a standalone checkout with `GOWORK=off`. Sandbox is deferred until the required ZSVirt Go service and SDK are available. [SDK and verification status](docs/reference/baseline.md)
+
+## Candidate packages
+
+The Actions workflow builds CLI archives for Linux and macOS on amd64 and arm64, a Windows x64 CLI archive, and a Windows x64 PowerShell archive. The package with the PowerShell module includes its own CLI. The workflow checks the pinned SDK's management transport before starting the strict Go and Windows management contracts. Run the same preflight locally with `GOWORK=off ZSVIRT_REQUIRE_MANAGEMENT_CONTRACTS=1 go test -count=1 -run '^TestManagementSDKTransport$' ./cmd/zsvirt`.
+
+The Windows module ZIP includes an offline installer for side-by-side stable versions. [Offline installation](powershell/README.md#install-a-stable-zip-offline)
+
+### Configure release signing
+
+In the repository's **Settings → Secrets and variables → Actions**, set the Secrets `GPG_PRIVATE_KEY` to the ASCII-armored export of the release private key and `PASSPHRASE` to its passphrase if the key is encrypted.
+
+Tagged candidate builds check that the private key is configured. Configure the full trusted fingerprint in `RELEASE_GPG_FINGERPRINT` before publishing. When configured, the workflow checks it against the imported key before signing. Failures identify the configuration to check.
+
+A version tag produces a GPG detached signature for `SHA256SUMS`. Before uploading the signed candidate, the workflow checks each executable's target platform and matches the standalone Windows CLI to the bundled copies. For stable releases it also verifies that the PowerShell ZIP and repository package contain the same module scripts, compatibility scripts and documentation.
+
+Obtain the release public key and expected fingerprint through a trusted channel. Set `RELEASE_PUBLIC_KEY` to the public key file. Display its fingerprint and compare it with the expected value before importing the key.
 
 ```sh
-zsvirt login https://manager.example.test --context-name demo --username operator --password-stdin
-zsvirt config get-contexts -o json
-zsvirt --context demo doctor --offline
-zsvirt --context demo logout
+gpg --show-keys --with-fingerprint "$RELEASE_PUBLIC_KEY"
 ```
 
-HTTPS 使用系统信任链。私有 CA 可通过 `ZSVIRT_CA_FILE` 指定 PEM 证书包。显式 HTTP 和不带协议的 `host[:port]` 用于已有 HTTP 管理端点，其中省略端口时沿用参考 CLI 的 8080。
-
-联网命令需要含 `WithAPITransport` 的 SDK。当前固定的 v1.1.2 支持独立离线构建。联调使用包含该接口的 SDK 工作树和忽略的 `go.work`。依赖版本与当前验证范围见[上游参考基线](docs/reference/baseline.md)。
-
-## Host 和 VM
-
-查询默认输出表格。脚本可用 `-o json --error-format json`，并通过 `--fields` 选择字段。`--all-pages` 默认按 UUID 排序，`--limit` 可指定每页条数。`memorySizeBytes` 输出精确字节数，未上报时为 `null`。
+In the extracted Actions artifact directory, import the checked key and verify the signature. Confirm that the signature is valid and the signer matches the expected release key before checking the archive digests.
 
 ```sh
-zsvirt --context lab get hosts -o json
-zsvirt --context lab get instances --all-pages --fields uuid,name,state,memorySizeBytes -o json
-zsvirt --context lab describe instance "$VM_UUID" --uuid-only -o json
+gpg --import "$RELEASE_PUBLIC_KEY"
+gpg --verify SHA256SUMS.sig SHA256SUMS
+sha256sum -c SHA256SUMS
 ```
 
-在已授权的测试 context 中，用已知的单台 VM UUID 预览、确认和读回。
+On macOS, use `shasum -a 256 -c SHA256SUMS` for archive verification. Tag builds upload the public key alongside the signed candidates. Manual branch runs produce unsigned preview candidates.
+
+### Install, upgrade or roll back the CLI on Linux and macOS
+
+After verifying the archive, extract it into a new directory. From that directory, use the bundled installer with your chosen installation directory. For a new per-user installation, the example uses `$HOME/.local/bin`.
 
 ```sh
-zsvirt --context lab instance start "$VM_UUID" --uuid-only --dry-run
-zsvirt --context lab instance start "$VM_UUID" --uuid-only --yes -o json --error-format json
-zsvirt --context lab wait instance "$VM_UUID" --uuid-only --for Running -o json --error-format json
+ZSVIRT_INSTALL_DIR="$HOME/.local/bin"
+sh ./install.sh install "$ZSVIRT_INSTALL_DIR" ./zsvirt &&
+    "$ZSVIRT_INSTALL_DIR/zsvirt" version -o json
 ```
 
-启动操作成功表示 API 任务已经完成。等待命令另外确认管理面状态。`instance start` 要求唯一目标，重名时请使用 UUID。启动响应丢失或超时时，先用同一 context 和 UUID 读回状态。机器诊断的 `phase` 区分提交、任务及资源等待。
-
-## vSwitch、端口组和 VM 网卡
+For an upgrade, keep the verified previous binary for rollback and set `ZSVIRT_INSTALL_DIR` to the directory containing the installed CLI. A source installation with `make install PREFIX=<prefix>` uses `<prefix>/bin` unless you override `BINDIR`. Run these commands from the verified new package directory.
 
 ```sh
-zsvirt --context lab get vswitches -o json
-zsvirt --context lab get port-groups --vswitch "$VSWITCH_UUID" -o json
-zsvirt --context lab get nics --vm "$VM_UUID" -o json
-zsvirt --context lab describe nic "$NIC_UUID" -o json
+sh ./install.sh uninstall "$ZSVIRT_INSTALL_DIR" &&
+    sh ./install.sh install "$ZSVIRT_INSTALL_DIR" ./zsvirt &&
+    "$ZSVIRT_INSTALL_DIR/zsvirt" version -o json
 ```
 
-`get port-groups` 会列出同名条目，可用 `--vswitch` 按父交换机 UUID 筛选。`describe nic` 的 `binding` 同时显示网卡绑定的 L3、原生端口组、底层 L2 和父 vSwitch 的已知 UUID。关联存在且可读时状态为 `resolved`。未绑定、普通 L3、权限不足、找不到关系和关系不完整分别为 `unbound`、`not_port_group`、`restricted`、`not_found` 和 `incomplete`。
-
-## PowerShell
-
-从源码导入 ZSVirt.PowerCLI 可获取带连接身份的管道对象。PowerCLI 脚本兼容清单支持八个显式入口，包括盘点查询和带确认的 Start-VM。参数、示例和验证方式见 [PowerShell 使用说明](powershell/README.md)。
-
-
-## CI 与分发候选
-
-- [Go CI](.github/workflows/ci.yml) 在分支 push 和 PR 上运行 Linux/macOS 的 `go vet`、竞态测试、构建、安装与卸载冒烟测试。Linux 同时检查已跟踪文件并交叉编译 Windows x64。
-- [Windows PowerShell 契约](.github/workflows/powershell.yml) 使用原生 Windows x64 PowerShell 7.4.22 和 Pester 5.7.1 跑 Go 契约及合成 CLI 子进程测试。工具包在解压前验证 SHA-256。
-- [分发候选](.github/workflows/release.yml) 由版本 tag 或手动运行触发。Go 和 Windows 契约均通过后才生成 Linux、macOS、Windows x64 CLI 包、Windows PowerShell 包及 `SHA256SUMS`。Windows 作业验证随包 CLI 版本、提交和摘要。版本 tag 还会核对每个归档的 SHA-256，为 `SHA256SUMS` 生成 GPG 分离签名 `SHA256SUMS.sig`，验签通过后将签名、清单和归档一起上传为 `zsvirt-release-candidates`。手动运行分支时生成未签名的预览包。
-
-Go 检查与构建以 `GOWORK=off` 运行。基础 CI 在日志中显示当前 SDK 无法执行的联网契约。分发候选开启 `ZSVIRT_REQUIRE_MANAGEMENT_CONTRACTS=1`，此类契约会使检查失败。当前工作流交付 Actions 候选制品，GitHub Release 和 PowerShell Gallery 发布待配置。
-
-本地可用 `GOWORK=off make verify` 复跑 Go 检查和安装冒烟测试。
-
-### 配置发布签名
-
-在仓库的 Settings → Secrets and variables → Actions 配置 `GPG_PRIVATE_KEY`（发布私钥的 ASCII 导出）和 `PASSPHRASE`（私钥口令，有口令时配置）。
-
-从可信渠道获取并导入发布公钥后，在解压后的 Actions 制品目录依次验证签名和归档。预期 GPG 报告签名有效，签名密钥指纹与发布方提供的指纹一致，随后所有归档的 SHA-256 校验通过。
+Compare the reported `version` and `commit` with the expected release. For rollback, use the same installer and directory with `ZSVIRT_PREVIOUS_BINARY` set to the verified previous binary.
 
 ```sh
-gpg --verify SHA256SUMS.sig SHA256SUMS && sha256sum -c SHA256SUMS
+sh ./install.sh uninstall "$ZSVIRT_INSTALL_DIR" &&
+    sh ./install.sh install "$ZSVIRT_INSTALL_DIR" "$ZSVIRT_PREVIOUS_BINARY" &&
+    "$ZSVIRT_INSTALL_DIR/zsvirt" version -o json
 ```
 
-macOS 上也可以用 `shasum -a 256 -c SHA256SUMS` 校验归档。
+For removal, run `sh ./install.sh uninstall "$ZSVIRT_INSTALL_DIR"`. The installer checks ownership of the `zsvirt` entry before removing it.
+
+### Publish an existing tag
+
+The release workflow accepts a publication destination when dispatched explicitly. Set the Actions variable `RELEASE_GPG_FINGERPRINT` to the trusted signing key fingerprint. The GitHub job uploads a draft, downloads its assets and checks that they match the signed candidate. It verifies the tag, embedded CLI commit and bilingual notes before making the draft public. It downloads the public release again and tests Linux amd64 installation, version, commit and removal. Gallery publication uses the same stable package from the published GitHub release and verifies its digest after download. A Windows x64 runner then installs that version from Gallery, compares the installed files with the verified package, imports the module, checks the bundled CLI's version, commit and help, and verifies removal. Set the `PSGALLERY_API_KEY` Actions secret for the Gallery job. Run the second command after GitHub publication has passed.
+
+If an upload is interrupted, rerun the failed job to reuse its signed candidate. The job checks every existing draft asset byte for byte and uploads only the missing files. A draft with different assets or notes requires review before publication.
+
+```sh
+gh workflow run release.yml --ref "$RELEASE_TAG" -f destination=github
+gh workflow run release.yml --ref "$RELEASE_TAG" -f destination=gallery
+```
+
+Tag pushes and the default `candidate` destination generate Actions artifacts. Gallery publication requires a stable version tag. To retry a Gallery readback after propagation, dispatch the Gallery job again for the same tag.
+
+Update the bilingual release notes for the version before tagging. The CLI archives include the notes from that tag, and the GitHub publication job uses the same text ahead of GitHub's generated change list. [Release notes](docs/release-notes.md#english)
+
+For GitHub publication, supply `-f upgrade_from="$PREVIOUS_RELEASE_TAG"` to verify Linux amd64 upgrade and rollback before creating the release. When both tags are stable, the workflow also verifies PowerShell installation, upgrade, rollback, and removal on Windows x64 using the two repository packages. Choose an older published release signed by the configured trusted key. The workflow verifies both bundles before installing from either one.
+
+## Development checks
+
+Run `GOWORK=off make verify` to check Go code, run tests, verify installation and removal, and check the command index and shell examples. Run `GOWORK=off make docs` after changing CLI commands, aliases, flags, or defaults.

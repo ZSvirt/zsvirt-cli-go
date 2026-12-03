@@ -2,8 +2,10 @@ package command
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"unicode"
@@ -26,7 +28,26 @@ func (o *options) getCommand() *cobra.Command {
 		o.listCommand("clusters", "List compute clusters", management.Clusters, clusterColumns),
 		o.listCommand("disks", "List disk volumes", management.Volumes, diskColumns),
 	)
+	o.addCatalogCommands(cmd)
 	return cmd
+}
+
+func queryScopedRows(ctx context.Context, client *management.InventoryClient, resource, condition string) ([]management.Inventory, error) {
+	params := param.NewQueryParam()
+	params.AddQ(condition)
+	page, err := query.Run(ctx, client, resource, &params, true, 0, 0)
+	return page.Items, err
+}
+
+func resolveInventoryParent(ctx context.Context, client *management.InventoryClient, collection, selector string) (string, error) {
+	if selector == "" || management.IsUUID(selector) {
+		return selector, nil
+	}
+	row, err := client.Resolve(ctx, collection, selector, false)
+	if err != nil {
+		return "", err
+	}
+	return row.Text("uuid"), nil
 }
 
 func (o *options) listCommand(name, short, resource string, schema []string) *cobra.Command {
@@ -35,20 +56,27 @@ func (o *options) listCommand(name, short, resource string, schema []string) *co
 	var limit, start int
 	var conditions, fields []string
 	var all, count, replyWithCount, pagination bool
-	var sort, group, zone, cluster, host, parentSwitch, vm string
+	var sort, group, zone, cluster, host, parentSwitch, vm, category string
+	var parentSelector, parentFlag, parentCollection, parentField string
+	nameField := "name"
 	flags.StringArrayVarP(&conditions, "q", "q", nil, "Query condition (repeatable)")
-	flags.IntVarP(&limit, "limit", "l", 0, "Maximum records per request")
-	flags.IntVarP(&start, "start", "s", 0, "Starting offset")
+	flags.IntVarP(&limit, "limit", "l", 0, "Maximum rows to return, or page size with --all-pages")
+	flags.IntVarP(&start, "start", "s", 0, "Starting output offset")
 	flags.BoolVar(&all, "all-pages", false, "Fetch all pages; --limit is the page size")
 	flags.BoolVar(&count, "count", false, "Return only the number of matching records")
 	flags.BoolVar(&replyWithCount, "reply-with-count", false, "Include the total number of matching records")
 	flags.StringVar(&sort, "sort", "", "Sort results by field, for example +uuid")
-	flags.StringVar(&group, "group-by", "", "Group results by field")
+	flags.StringVar(&group, "group-by", "", "Keep the first resource per distinct output field value")
 	flags.StringSliceVar(&fields, "fields", nil, "Select comma-separated output fields")
 	timeout := flags.Duration("request-timeout", authTimeout, "Deadline for all queries and pages")
 	switch resource {
-	case management.Instances:
+	case management.Instances, management.NICs, management.Volumes, management.CDROMs,
+		management.LongJobs, management.Snapshots, management.SnapshotGroups, management.VolumeBackups,
+		management.VRouterRouteTables, management.VRouterRouteEntries:
 		flags.BoolVar(&pagination, "pagination", false, "Include pagination metadata")
+	}
+	switch resource {
+	case management.Instances:
 		flags.StringVarP(&zone, "zone", "z", "", "Filter by zone name or UUID")
 		flags.StringVarP(&cluster, "cluster", "c", "", "Filter by cluster name or UUID")
 		flags.StringVarP(&host, "host", "H", "", "Filter by host name or UUID")
@@ -58,12 +86,37 @@ func (o *options) listCommand(name, short, resource string, schema []string) *co
 		cmd.Use = name
 		cmd.Aliases = []string{"nic", "vm-nics"}
 		cmd.Args = cobra.NoArgs
-		flags.BoolVar(&pagination, "pagination", false, "Include pagination metadata")
 		flags.StringVar(&vm, "vm", "", "Filter by VM name or UUID")
 	case management.Volumes:
 		cmd.Aliases = []string{"volumes"}
-		flags.BoolVar(&pagination, "pagination", false, "Include pagination metadata")
 		flags.StringVar(&vm, "vm", "", "Filter by VM name or UUID")
+	case management.CDROMs:
+		flags.StringVar(&vm, "vm", "", "Filter by VM name or UUID")
+	case management.LoadBalancerPorts, management.LoadBalancerGroups:
+		parentFlag, parentCollection, parentField = "load-balancer", management.LoadBalancers, "loadBalancerUuid"
+	case management.SecurityGroupRules:
+		parentFlag, parentCollection, parentField = "security-group", management.SecurityGroups, "securityGroupUuid"
+	case management.VRouterRouteEntries:
+		cmd.Use = name
+		cmd.Args = cobra.NoArgs
+		parentFlag, parentCollection, parentField = "route-table", management.VRouterRouteTables, "routeTableUuid"
+	case management.Audits:
+		cmd.Use = name + " [api-name]"
+		nameField = "apiName"
+	case management.Events:
+		cmd.Use = name + " [namespace]"
+		nameField = "namespace"
+	case management.UserTags:
+		cmd.Use = name + " [tag]"
+		nameField = "tag"
+		parentFlag, parentField = "resource", "resourceUuid"
+	case management.GlobalConfigs:
+		flags.StringVar(&category, "category", "", "Filter by configuration category")
+	}
+	if parentFlag != "" && parentCollection == "" {
+		flags.StringVar(&parentSelector, parentFlag, "", "Filter by an exact resource UUID")
+	} else if parentFlag != "" {
+		flags.StringVar(&parentSelector, parentFlag, "", "Filter by "+strings.ReplaceAll(parentFlag, "-", " ")+" name or UUID")
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if limit < 0 || start < 0 || *timeout <= 0 {
@@ -75,13 +128,35 @@ func (o *options) listCommand(name, short, resource string, schema []string) *co
 		if cmd.Flags().Changed("vm") && strings.TrimSpace(vm) == "" {
 			return output.Failure(output.Usage, "Expected a VM name or UUID.")
 		}
+		if parentFlag != "" && flags.Changed(parentFlag) {
+			if parentCollection == "" && !management.IsUUID(parentSelector) {
+				return output.Failure(output.Usage, "Expected an exact UUID for --"+parentFlag+".")
+			}
+			if strings.TrimSpace(parentSelector) == "" {
+				return output.Failure(output.Usage, "Expected a parent resource name or UUID.")
+			}
+		}
 		columns, err := selectColumns(fields, schema)
 		if err != nil {
 			return err
 		}
+		var groupColumn string
+		if group != "" {
+			groupColumns, err := selectColumns([]string{group}, schema)
+			if err != nil {
+				return err
+			}
+			groupColumn = groupColumns[0]
+		}
+		if resource == management.L2Networks && len(fields) == 0 {
+			columns = slices.DeleteFunc(columns, func(column string) bool { return column == "virtualNetworkId" })
+		}
 		params := param.NewQueryParam()
 		if len(args) == 1 {
-			params.AddQ("name=" + args[0])
+			params.AddQ(nameField + "=" + args[0])
+		}
+		if category != "" {
+			params.AddQ("category=" + category)
 		}
 		for _, condition := range conditions {
 			if strings.TrimSpace(condition) == "" {
@@ -95,8 +170,10 @@ func (o *options) listCommand(name, short, resource string, schema []string) *co
 		if start > 0 {
 			params.Start(start)
 		}
-		if count {
+		if count && groupColumn == "" {
 			params.Count(true)
+		} else if projection := metadataQueryFields(resource, columns, groupColumn); len(projection) > 0 {
+			params.Fields(projection)
 		}
 		withTotal := replyWithCount || pagination
 		if withTotal {
@@ -104,9 +181,6 @@ func (o *options) listCommand(name, short, resource string, schema []string) *co
 		}
 		if sort != "" {
 			params.Sort(sort)
-		}
-		if group != "" {
-			params.GroupBy(group)
 		}
 		if parentSwitch != "" {
 			params.AddQ("vSwitchUuid=" + parentSwitch)
@@ -136,19 +210,42 @@ func (o *options) listCommand(name, short, resource string, schema []string) *co
 			}
 			params.AddQ(scope.field + "=" + resolved.Text("uuid"))
 		}
-		if vm != "" {
-			if !management.IsUUID(vm) {
-				resolved, err := client.Resolve(ctx, management.Instances, vm, false)
-				if err != nil {
-					return err
-				}
-				vm = resolved.Text("uuid")
-			}
-			params.AddQ("vmInstanceUuid=" + vm)
-		}
-		page, err := query.Run(ctx, client, resource, &params, all, start, limit)
+		vmID, err := resolveInventoryParent(ctx, client, management.Instances, vm)
 		if err != nil {
 			return err
+		}
+		if vmID != "" {
+			params.AddQ("vmInstanceUuid=" + vmID)
+		}
+		parentID, err := resolveInventoryParent(ctx, client, parentCollection, parentSelector)
+		if err != nil {
+			return err
+		}
+		if parentID != "" {
+			params.AddQ(parentField + "=" + parentID)
+		}
+		fetchAll, fetchStart, fetchLimit := all, start, limit
+		if groupColumn != "" {
+			// Group the entire matching inventory before applying the output window.
+			fetchAll, fetchStart = true, 0
+			if !all {
+				fetchLimit = 0
+			}
+		}
+		page, err := query.Run(ctx, client, resource, &params, fetchAll, fetchStart, fetchLimit)
+		if err != nil {
+			return err
+		}
+		if !count || groupColumn != "" {
+			if err := projectInventoryRows(page.Items, resource, schema, parentSwitch, vmID, parentID, parentField); err != nil {
+				return err
+			}
+		}
+		if groupColumn != "" {
+			page, err = groupInventoryPage(page, groupColumn, start, limit, all)
+			if err != nil {
+				return err
+			}
 		}
 		if count {
 			return o.print(cmd, *page.Total, func(w io.Writer) error {
@@ -156,33 +253,14 @@ func (o *options) listCommand(name, short, resource string, schema []string) *co
 				return err
 			})
 		}
-		for index, row := range page.Items {
-			if parentSwitch != "" && !strings.EqualFold(parentSwitch, row.Text("vSwitchUuid")) {
-				return output.Failure(output.API, "The port group response does not identify the selected parent vSwitch.")
-			}
-			if vm != "" && !strings.EqualFold(vm, row.Text("vmInstanceUuid")) {
-				return output.Failure(output.API, "The inventory response does not identify the selected VM.")
-			}
-			var projected management.Inventory
-			switch resource {
-			case management.Hosts, management.Instances:
-				projected, err = listRow(row, resource)
-			case management.Volumes:
-				projected, err = diskListRow(row)
-			default:
-				projected = simpleListRow(row, resource, schema)
-			}
-			if err != nil {
-				return err
-			}
-			if len(fields) > 0 {
+		if len(fields) > 0 {
+			for index, row := range page.Items {
 				filtered := make(management.Inventory, len(columns))
 				for _, column := range columns {
-					filtered[column] = projected[column]
+					filtered[column] = row[column]
 				}
-				projected = filtered
+				page.Items[index] = filtered
 			}
-			page.Items[index] = projected
 		}
 		var data any = page.Items
 		if withTotal {
@@ -203,15 +281,103 @@ func (o *options) listCommand(name, short, resource string, schema []string) *co
 	return cmd
 }
 
+func projectInventoryRows(items []management.Inventory, resource string, schema []string, parentSwitch, vmID, parentID, parentField string) error {
+	for index, row := range items {
+		if parentSwitch != "" && !strings.EqualFold(parentSwitch, row.Text("vSwitchUuid")) {
+			return output.Failure(output.API, "The port group response does not identify the selected parent vSwitch.")
+		}
+		if vmID != "" && !strings.EqualFold(vmID, row.Text("vmInstanceUuid")) {
+			return output.Failure(output.API, "The inventory response does not identify the selected VM.")
+		}
+		if parentID != "" && !strings.EqualFold(parentID, row.Text(parentField)) {
+			return output.Failure(output.API, "The inventory response does not identify the selected parent resource.")
+		}
+		var projected management.Inventory
+		var err error
+		switch resource {
+		case management.Hosts, management.Instances:
+			projected, err = listRow(row, resource)
+		case management.Volumes:
+			projected, err = diskListRow(row)
+		case management.L2Networks, management.L3Networks:
+			projected, err = networkCatalogRow(row, resource, schema)
+		case management.Images:
+			projected = simpleListRow(row, resource, schema)
+			if row["backupStorageRefs"] != nil {
+				projected["backupStorageStates"], err = readImageReplicaStates(row)
+			}
+		default:
+			projected = simpleListRow(row, resource, schema)
+			if metadataOnlyResource(resource) {
+				for _, value := range projected {
+					switch value.(type) {
+					case nil, string, bool, int64, float64:
+					default:
+						return output.Failure(output.API, "The inventory response contains non-scalar metadata.")
+					}
+				}
+			}
+		}
+		if err != nil {
+			return err
+		}
+		items[index] = projected
+	}
+	return nil
+}
+
+func metadataOnlyResource(resource string) bool {
+	return resource == management.Audits || resource == management.Events || resource == management.GlobalConfigs
+}
+
+func metadataQueryFields(resource string, columns []string, group string) []string {
+	if !metadataOnlyResource(resource) {
+		return nil
+	}
+	projection := slices.Clone(columns)
+	for _, field := range []string{management.IdentityField(resource), group} {
+		if field != "" && !slices.Contains(projection, field) {
+			projection = append(projection, field)
+		}
+	}
+	// Some ZSVirt audit inventories return these properties only on full reads.
+	if resource == management.Audits && (slices.Contains(projection, "operatorAccountUuid") ||
+		slices.Contains(projection, "resourceName")) {
+		return nil
+	}
+	return projection
+}
+
+func groupInventoryPage(page management.Page, column string, start, limit int, all bool) (management.Page, error) {
+	seen := make(map[string]bool)
+	groups := page.Items[:0]
+	for _, row := range page.Items {
+		key, err := json.Marshal(row[column])
+		if err != nil {
+			return management.Page{}, output.Failure(output.API, "The inventory group field contains an invalid value.")
+		}
+		if !seen[string(key)] {
+			seen[string(key)] = true
+			groups = append(groups, row)
+		}
+	}
+	total := len(groups)
+	groups = groups[min(start, total):]
+	if !all && limit > 0 && limit < len(groups) {
+		groups = groups[:limit]
+	}
+	return management.Page{Items: groups, Total: &total}, nil
+}
+
 var hostColumns = strings.Fields("name uuid managementIp hypervisorType state status clusterUuid zoneUuid totalCpu availableCpu totalMemory availableMemory cpuSockets cpuNum architecture description totalCpuHz availableCpuHz totalMemoryBytes availableMemoryBytes cpuSocketCount cpuCount")
-var vmColumns = strings.Fields("name uuid description zoneUuid clusterUuid imageUuid hostUuid lastHostUuid instanceOfferingUuid rootVolumeUuid platform architecture guestOsType defaultL3NetworkUuid type hypervisorType memorySize cpuNum cpuSpeed allocatorStrategy state ips volumes memorySizeBytes")
+var vmColumns = strings.Fields("name uuid description zoneUuid clusterUuid imageUuid hostUuid lastHostUuid instanceOfferingUuid rootVolumeUuid platform architecture guestOsType defaultL3NetworkUuid type hypervisorType memorySize cpuNum cpuSpeed allocatorStrategy state ips volumes memorySizeBytes reservedMemorySize")
 
 func selectColumns(fields, schema []string) ([]string, error) {
 	if len(fields) == 0 {
 		visible := make([]string, 0, len(schema))
 		for _, field := range schema {
 			switch field {
-			case "memorySizeBytes", "sizeBytes", "actualSizeBytes", "totalCpuHz", "availableCpuHz", "totalMemoryBytes", "availableMemoryBytes", "cpuSocketCount", "cpuCount":
+			case "memorySizeBytes", "reservedMemorySize", "sizeBytes", "actualSizeBytes", "totalCpuHz", "availableCpuHz", "totalMemoryBytes", "availableMemoryBytes", "cpuSocketCount", "cpuCount", "policies", "backupStorageStates":
 			default:
 				visible = append(visible, field)
 			}
@@ -233,6 +399,38 @@ func selectColumns(fields, schema []string) ([]string, error) {
 		result = append(result, matched)
 	}
 	return result, nil
+}
+
+func (o *options) actionColumns(cmd *cobra.Command, schema []string, identity ...string) ([]string, error) {
+	if !cmd.Flags().Changed("fields") {
+		return nil, nil
+	}
+	fields, err := cmd.Flags().GetStringSlice("fields")
+	if err != nil || len(fields) == 0 || o.format != "table" {
+		return nil, output.Failure(output.Usage, "Select one or more --fields with table output.")
+	}
+	available := slices.Concat(schema, identity, []string{"operation", "operationStatus", "outcome"})
+	return selectColumns(fields, available)
+}
+
+func printActionTable(w io.Writer, columns []string, inventory, action management.Inventory) error {
+	return printActionRows(w, columns, []management.Inventory{inventory}, action)
+}
+
+func printActionRows(w io.Writer, columns []string, inventories []management.Inventory, action management.Inventory) error {
+	rows := make([]management.Inventory, 0, len(inventories))
+	for _, inventory := range inventories {
+		row := make(management.Inventory, len(columns))
+		for _, column := range columns {
+			if value, present := inventory[column]; present {
+				row[column] = value
+			} else {
+				row[column] = action[column]
+			}
+		}
+		rows = append(rows, row)
+	}
+	return printRows(w, columns, rows)
 }
 
 func listRow(row management.Inventory, resource string) (management.Inventory, error) {
@@ -271,7 +469,7 @@ func listRow(row management.Inventory, resource string) (management.Inventory, e
 		}
 		return result, nil
 	}
-	for _, key := range []string{"memorySize", "cpuNum", "cpuSpeed"} {
+	for _, key := range []string{"memorySize", "reservedMemorySize", "cpuNum", "cpuSpeed"} {
 		if number, known := row[key].(int64); row[key] != nil && (!known || number < 0) {
 			return nil, missing
 		}
@@ -279,6 +477,7 @@ func listRow(row management.Inventory, resource string) (management.Inventory, e
 	memory, _ := row["memorySize"].(int64)
 	speed, _ := row["cpuSpeed"].(int64)
 	result["memorySize"], result["memorySizeBytes"] = formatBytes(memory), row["memorySize"]
+	result["reservedMemorySize"] = row["reservedMemorySize"]
 	result["cpuNum"], result["cpuSpeed"] = row["cpuNum"], speed
 	result["ips"], result["volumes"] = joinedField(row["vmNics"], "ip"), joinedField(row["allVolumes"], "name")
 	return result, nil

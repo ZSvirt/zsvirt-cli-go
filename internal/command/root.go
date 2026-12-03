@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/terraform-zstack-modules/zsvirt-cli-go/internal/config"
+	"github.com/terraform-zstack-modules/zsvirt-cli-go/internal/management"
 	"github.com/terraform-zstack-modules/zsvirt-cli-go/internal/output"
 )
 
@@ -52,8 +53,13 @@ func Execute(ctx context.Context, args []string, in io.Reader, stdout, stderr io
 		}
 		switch opts.format {
 		case "table", "text", "json", "yaml":
-		case "wide", "name":
-			if cmd.Name() != "start" || cmd.Parent().Name() != "instance" {
+		case "name":
+			if cmd.Annotations["name-output"] != "" || cmd.Annotations["vm-action"] != "" {
+				break
+			}
+			return output.Failure(output.Usage, "Expected --output table, text, json or yaml.")
+		case "wide":
+			if cmd.Annotations["vm-action"] == "" {
 				return output.Failure(output.Usage, "Expected --output table, text, json or yaml.")
 			}
 		default:
@@ -68,6 +74,9 @@ func Execute(ctx context.Context, args []string, in io.Reader, stdout, stderr io
 		case "version", "help", "completion", "bash", "zsh", "fish", "powershell", executableName:
 			return nil
 		}
+		if cmd.Parent() != nil && cmd.Parent().Name() == "skill" {
+			return nil
+		}
 		store, err := config.DefaultStore()
 		if err != nil {
 			return err
@@ -78,7 +87,18 @@ func Execute(ctx context.Context, args []string, in io.Reader, stdout, stderr io
 	root.AddCommand(
 		&cobra.Command{Use: "version", Short: "Show " + executableName + " version", Args: cobra.NoArgs, RunE: printVersion},
 		opts.configCommand(), opts.loginCommand(), opts.logoutCommand(), opts.doctorCommand(),
-		opts.getCommand(), opts.describeCommand(), opts.instanceCommand(), opts.waitCommand(),
+		opts.getCommand(), opts.describeCommand(), opts.instanceCommand(), opts.waitCommand(), opts.updateCommand(), opts.createCommand(),
+		opts.instanceActionGroup("delete", "Delete resources according to server policy", "Delete", "Stopped", "Destroyed"),
+		opts.instanceActionGroup("expunge", "Permanently remove deleted resources", "Expunge", "Destroyed", ""),
+		opts.volumeCommand(), opts.monitorCommand(), opts.snapshotCommand(), opts.longJobCommand(), opts.zqlCommand(),
+		opts.portGroupCommand("port-group"), opts.portGroupCommand("l3-network"),
+		opts.serviceBindingCommand("eip", management.EIPs, "eips"), opts.serviceBindingCommand("port-forwarding", management.PortForwardingRules, "pf"),
+		opts.securityGroupCommand(), opts.loadBalancerCommand(), opts.vSwitchCommand("vswitch"), opts.vSwitchCommand("l2-network"),
+		opts.skillCommand(), opts.globalConfigCommand(),
+		opts.roleCommand(),
+		opts.imageCommand(),
+		opts.storageCommand(primaryStorage), opts.storageCommand(backupStorage),
+		opts.hostCommand(),
 	)
 	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()
@@ -109,6 +129,19 @@ func prepareErrors(cmd *cobra.Command) {
 	for _, child := range cmd.Commands() {
 		prepareErrors(child)
 	}
+}
+
+// Register flags used to locate the subcommand when options precede it.
+// The leaf still owns the flags it supports, including the write preview.
+func addActionPreviewFlags(group *cobra.Command) {
+	group.Flags().Bool("dry-run", false, "Preview the action without writing")
+	group.Flags().StringSlice("fields", nil, "Select columns in table output")
+}
+
+func addResourceMutationFlags(group *cobra.Command) {
+	group.Flags().Bool("dry-run", false, "Preview the action without writing")
+	// The pinned reference accepts this option without changing its output.
+	group.PersistentFlags().BoolP("verbose", "v", false, "Accept the reference CLI verbose flag for script compatibility")
 }
 
 func (o *options) print(cmd *cobra.Command, data any, human func(io.Writer) error) error {
