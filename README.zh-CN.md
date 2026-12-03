@@ -158,7 +158,7 @@ gh workflow run release.yml --ref "$RELEASE_TAG" -f destination=github
 gh workflow run release.yml --ref "$RELEASE_TAG" -f destination=gallery
 ```
 
-Gallery 使用稳定版本 tag。模块已上传且正在同步时，可用相同 tag 再运行一次 Gallery 作业来验证下载。
+Gallery 使用稳定版本 tag。需要用最新版工作流处理已有的稳定版时，从 `main` 触发工作流并传入 `-f destination=gallery -f gallery_tag="$RELEASE_TAG"`。工作流会下载并验签该 tag 对应的制品。
 
 GitHub 发布可附加 `-f upgrade_from="$PREVIOUS_RELEASE_TAG"`，在创建 Release 前验证 Linux amd64 的升级和回退。两个标签都是稳定版时，也会在 Windows x64 上用两份 PowerShell 仓库包验证安装、升级、回退和卸载。请选择已发布且使用当前可信密钥签名的旧版本。工作流会先验签并校验两份制品，再开始安装。
 

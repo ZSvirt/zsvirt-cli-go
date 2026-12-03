@@ -98,7 +98,7 @@ gh workflow run release.yml --ref "$RELEASE_TAG" -f destination=github
 gh workflow run release.yml --ref "$RELEASE_TAG" -f destination=gallery
 ```
 
-Tag pushes and the default `candidate` destination generate Actions artifacts. Gallery publication requires a stable version tag. To retry a Gallery readback after propagation, dispatch the Gallery job again for the same tag.
+Tag pushes and the default `candidate` destination generate Actions artifacts. Gallery publication requires a stable version tag. To use the current workflow for an existing stable release, dispatch from `main` with `-f destination=gallery -f gallery_tag="$RELEASE_TAG"`. The workflow verifies and downloads the package for that tag.
 
 Update the bilingual release notes for the version before tagging. The CLI archives include the notes from that tag, and the GitHub publication job uses the same text ahead of GitHub's generated change list. [Release notes](docs/release-notes.md#english)
 

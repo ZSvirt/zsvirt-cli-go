@@ -14,9 +14,14 @@ def release_order(tag):
     return tuple(map(int, version.split("."))), not prerelease, identifiers
 
 
-def check_request(destination, ref_type, ref_name, previous_tag, signing_key_available, fingerprint):
+def check_request(destination, ref_type, ref_name, previous_tag, signing_key_available, fingerprint,
+                  *, gallery_tag="", default_branch=""):
     if destination not in ("candidate", "github", "gallery"):
         raise ValueError("Choose a supported release destination.")
+    if gallery_tag:
+        if destination != "gallery" or ref_type != "branch" or ref_name != default_branch:
+            raise ValueError("Choose the default branch with the Gallery destination to select a published tag.")
+        ref_type, ref_name = "tag", gallery_tag
     tagged = ref_type == "tag"
     if destination != "candidate" and not tagged:
         raise ValueError("Choose an existing release tag for publication.")
@@ -54,7 +59,8 @@ def main():
             check_request(os.environ.get("DESTINATION", "candidate"),
                           os.environ.get("GITHUB_REF_TYPE", ""), os.environ.get("GITHUB_REF_NAME", ""),
                           os.environ.get("PREVIOUS_TAG", ""), os.environ.get("SIGNING_KEY_AVAILABLE") == "true",
-                          fingerprint)
+                          fingerprint, gallery_tag=os.environ.get("GALLERY_TAG", ""),
+                          default_branch=os.environ.get("DEFAULT_BRANCH", ""))
     except ValueError as error:
         parser.exit(1, f"{error}\n")
 
