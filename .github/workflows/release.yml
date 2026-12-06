@@ -68,16 +68,59 @@ jobs:
   go-contracts:
     if: inputs.destination != 'gallery'
     needs: release-request
-    uses: ./.github/workflows/ci.yml
-    with:
-      require_management_contracts: true
+    name: Go checks (${{ matrix.os }})
+    environment: ${{ github.ref_type == 'tag' && 'sandbox-sdk-release' || 'public-ci' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      GOWORK: 'off'
+      ZSVIRT_REQUIRE_MANAGEMENT_CONTRACTS: '1'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          cache: false
+          go-version: ${{ runner.os == 'macOS' && '1.26.x' || '' }}
+          go-version-file: ${{ runner.os != 'macOS' && 'go.mod' || '' }}
+      - name: Download the pinned private Sandbox SDK
+        if: github.ref_type == 'tag'
+        uses: ./.github/actions/fetch-sandbox-sdk
+        with:
+          deploy-key: ${{ secrets.SANDBOX_SDK_DEPLOY_KEY }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: ./.github/actions/check-go-contracts
 
   powershell-contracts:
     if: inputs.destination != 'gallery'
     needs: release-request
-    uses: ./.github/workflows/powershell.yml
-    with:
-      require_management_contracts: true
+    environment: ${{ github.ref_type == 'tag' && 'sandbox-sdk-release' || 'public-ci' }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      GOWORK: 'off'
+      ZSVIRT_REQUIRE_MANAGEMENT_CONTRACTS: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          cache: false
+          go-version-file: go.mod
+      - name: Download the pinned private Sandbox SDK
+        if: github.ref_type == 'tag'
+        uses: ./.github/actions/fetch-sandbox-sdk
+        with:
+          deploy-key: ${{ secrets.SANDBOX_SDK_DEPLOY_KEY }}
+      - uses: ./.github/actions/check-windows-contracts
 
   candidates:
     environment: ${{ github.ref_type == 'tag' && 'sandbox-sdk-release' || 'public-ci' }}

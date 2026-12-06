@@ -47,17 +47,4 @@ jobs:
         uses: ./.github/actions/fetch-sandbox-sdk
         with:
           deploy-key: ${{ secrets.SANDBOX_SDK_DEPLOY_KEY }}
-      - name: Show pinned management SDK
-        run: go list -m github.com/terraform-zstack-modules/zsphere-sdk-go
-      - name: Vet, race tests, build and installation smoke test
-        run: make verify
-      - name: Check tracked files for public inputs
-        if: runner.os == 'Linux'
-        run: python3 scripts/check_public_inputs.py --all
-      - name: Cross-compile Windows x64
-        if: runner.os == 'Linux'
-        env:
-          GOOS: windows
-          GOARCH: amd64
-          CGO_ENABLED: '0'
-        run: go build -trimpath -o "$RUNNER_TEMP/zsvirt.exe" ./cmd/zsvirt
+      - uses: ./.github/actions/check-go-contracts

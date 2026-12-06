@@ -1,0 +1,23 @@
+name: Check Go contracts
+description: Run the existing release contract and installation checks
+runs:
+  using: composite
+  steps:
+    - name: Show pinned management SDK
+      shell: bash
+      run: go list -m github.com/terraform-zstack-modules/zsphere-sdk-go
+    - name: Vet, race tests, build and installation smoke test
+      shell: bash
+      run: make verify
+    - name: Check tracked files for public inputs
+      if: runner.os == 'Linux'
+      shell: bash
+      run: python3 scripts/check_public_inputs.py --all
+    - name: Cross-compile Windows x64
+      if: runner.os == 'Linux'
+      env:
+        GOOS: windows
+        GOARCH: amd64
+        CGO_ENABLED: '0'
+      shell: bash
+      run: go build -trimpath -o "$RUNNER_TEMP/zsvirt.exe" ./cmd/zsvirt
