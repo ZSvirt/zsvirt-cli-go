@@ -17,11 +17,13 @@ permissions:
 
 env:
   GOWORK: 'off'
+  GOPRIVATE: github.com/terraform-zstack-modules/zsvirt-sdk-go
   ZSVIRT_REQUIRE_MANAGEMENT_CONTRACTS: ${{ inputs.require_management_contracts && '1' || '0' }}
 
 jobs:
   verify:
     name: Go checks (${{ matrix.os }})
+    environment: ${{ github.ref_type == 'tag' && 'sandbox-sdk-release' || 'public-ci' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -34,11 +36,17 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
+          cache: false
           go-version: ${{ runner.os == 'macOS' && '1.26.x' || '' }}
           go-version-file: ${{ runner.os != 'macOS' && 'go.mod' || '' }}
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
+      - name: Download the pinned private Sandbox SDK
+        if: github.ref_type == 'tag'
+        uses: ./.github/actions/fetch-sandbox-sdk
+        with:
+          deploy-key: ${{ secrets.SANDBOX_SDK_DEPLOY_KEY }}
       - name: Show pinned management SDK
         run: go list -m github.com/terraform-zstack-modules/zsphere-sdk-go
       - name: Vet, race tests, build and installation smoke test

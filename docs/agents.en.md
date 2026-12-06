@@ -23,3 +23,15 @@ zsvirt skill export --agent workbuddy --file ./zsvirt-operations.zip -o json
 Sign in to WorkBuddy desktop. Under Experts, Skills and Connectors, open Skills, then choose Add skill → Upload skill and select the exported ZIP. In Installed, look for **ZSVirt Operations** or **ZSVirt 运维**, depending on the display language. The Skill identifier is `zsvirt-operations`. Verify it with a read-only query using an authorized context. [WorkBuddy desktop Skills guide](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Skills-Market)
 
 [CLI user guide](usage-en.md) · [Examples](../examples/README.en.md)
+
+## Sandbox Skill
+
+Install the tenant workflow alongside the management Skill. Omit the selector to keep the existing operations default. A tool can check the installed binary's version and the Sandbox command help without credentials.
+
+```sh
+zsvirt skill install --name zsvirt-sandbox --agent codex --scope project --project . --dry-run
+zsvirt skill install --name zsvirt-sandbox --agent codex --scope project --project .
+zsvirt skill export --name zsvirt-sandbox --agent workbuddy --file sandbox-skill.zip
+```
+
+The application supplies tenant credentials and an approved template or explicit handoff identity. Keep the instance ID, execution ID and last processed cursor for recovery. See the [Sandbox CLI migration guide](sandbox-migration.en.md).

@@ -1,0 +1,29 @@
+name: Fetch pinned Sandbox SDK
+description: Download the private Go module with the release-tag read-only deploy key
+inputs:
+  deploy-key:
+    description: Read-only key scoped to the Sandbox SDK repository
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SANDBOX_SDK_DEPLOY_KEY: ${{ inputs.deploy-key }}
+        GOPRIVATE: github.com/terraform-zstack-modules/zsvirt-sdk-go
+      run: |
+        set -euo pipefail
+        test -n "$SANDBOX_SDK_DEPLOY_KEY" || { echo 'The SDK read-only release key is unavailable.' >&2; exit 1; }
+        umask 077
+        ssh_directory=$(mktemp -d)
+        trap 'rm -rf -- "$ssh_directory"' EXIT
+        printf '%s\n' "$SANDBOX_SDK_DEPLOY_KEY" > "$ssh_directory/key"
+        unset SANDBOX_SDK_DEPLOY_KEY
+        chmod 600 "$ssh_directory/key"
+        printf '%s\n' 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$ssh_directory/known_hosts"
+
+        export GIT_CONFIG_COUNT=1
+        export GIT_CONFIG_KEY_0='url.ssh://git@github.com/terraform-zstack-modules/zsvirt-sdk-go.insteadOf'
+        export GIT_CONFIG_VALUE_0='https://github.com/terraform-zstack-modules/zsvirt-sdk-go'
+        export GIT_SSH_COMMAND="ssh -F /dev/null -i '$ssh_directory/key' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='$ssh_directory/known_hosts'"
+        go mod download github.com/terraform-zstack-modules/zsvirt-sdk-go

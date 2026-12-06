@@ -22,8 +22,12 @@ on:
 permissions:
   contents: read
 
+env:
+  GOPRIVATE: github.com/terraform-zstack-modules/zsvirt-sdk-go
+
 jobs:
   release-request:
+    environment: ${{ github.ref_type == 'tag' && 'sandbox-sdk-release' || 'public-ci' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
@@ -44,7 +48,13 @@ jobs:
       - uses: actions/setup-go@v7
         if: env.DESTINATION != 'gallery'
         with:
+          cache: false
           go-version: '1.26.x'
+      - name: Download the pinned private Sandbox SDK
+        if: github.ref_type == 'tag' && env.DESTINATION != 'gallery'
+        uses: ./.github/actions/fetch-sandbox-sdk
+        with:
+          deploy-key: ${{ secrets.SANDBOX_SDK_DEPLOY_KEY }}
       - name: Check the pinned management SDK
         if: env.DESTINATION != 'gallery'
         shell: bash
@@ -70,6 +80,7 @@ jobs:
       require_management_contracts: true
 
   candidates:
+    environment: ${{ github.ref_type == 'tag' && 'sandbox-sdk-release' || 'public-ci' }}
     needs: [go-contracts, powershell-contracts]
     runs-on: windows-2025
     timeout-minutes: 30
@@ -84,10 +95,16 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
+          cache: false
           go-version: '1.26.x'
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
+      - name: Download the pinned private Sandbox SDK
+        if: github.ref_type == 'tag'
+        uses: ./.github/actions/fetch-sandbox-sdk
+        with:
+          deploy-key: ${{ secrets.SANDBOX_SDK_DEPLOY_KEY }}
       - name: Build CLI and PowerShell candidate archives
         shell: pwsh
         run: |

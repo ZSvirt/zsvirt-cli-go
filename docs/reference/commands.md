@@ -202,6 +202,19 @@ Generated from zsvirt help. Run `make docs` to refresh the Markdown and JSON ind
 - [zsvirt role](#zsvirt-role)
 - [zsvirt role attach-account](#zsvirt-role-attach-account)
 - [zsvirt role detach-account](#zsvirt-role-detach-account)
+- [zsvirt sandbox](#zsvirt-sandbox)
+- [zsvirt sandbox cancel](#zsvirt-sandbox-cancel)
+- [zsvirt sandbox connect](#zsvirt-sandbox-connect)
+- [zsvirt sandbox create](#zsvirt-sandbox-create)
+- [zsvirt sandbox destroy](#zsvirt-sandbox-destroy)
+- [zsvirt sandbox events](#zsvirt-sandbox-events)
+- [zsvirt sandbox exec](#zsvirt-sandbox-exec)
+- [zsvirt sandbox execution](#zsvirt-sandbox-execution)
+- [zsvirt sandbox get](#zsvirt-sandbox-get)
+- [zsvirt sandbox list](#zsvirt-sandbox-list)
+- [zsvirt sandbox read](#zsvirt-sandbox-read)
+- [zsvirt sandbox wait](#zsvirt-sandbox-wait)
+- [zsvirt sandbox write](#zsvirt-sandbox-write)
 - [zsvirt security-group](#zsvirt-security-group)
 - [zsvirt security-group add-nic](#zsvirt-security-group-add-nic)
 - [zsvirt security-group add-rule](#zsvirt-security-group-add-rule)
@@ -290,8 +303,9 @@ Available Commands:
   port-group      Manage settings of native port groups
   primary-storage Manage primary-storage
   role            Manage direct account role grants
+  sandbox         Create, inspect and operate tenant sandboxes
   security-group  Manage security group relationships and rules
-  skill           Install or export the bundled ZSVirt operations Skill
+  skill           Install or export a bundled ZSVirt Skill
   snapshot        Manage volume snapshots and VM snapshot groups
   update          Update resource properties
   version         Show zsvirt version
@@ -5681,6 +5695,314 @@ Global Flags:
       --version               Show zsvirt version
 ```
 
+## zsvirt sandbox
+
+```text
+Create, inspect and operate tenant sandboxes
+
+Usage:
+  zsvirt sandbox [flags]
+  zsvirt sandbox [command]
+
+Available Commands:
+  cancel      Cancel the specified execution
+  connect     Check the existing guest connection and protocol version
+  create      Create a sandbox from an approved template
+  destroy     Request sandbox reclamation
+  events      Stream execution events as NDJSON in all output modes
+  exec        Execute argv in the guest and report its result
+  execution   Read the retained execution result and stderr
+  get         Read the recorded sandbox metadata
+  list        List one page of visible sandboxes
+  read        Emit verified raw file bytes on stdout in all output modes
+  wait        Wait for the guest protocol handshake
+  write       Write a file atomically from raw stdin
+
+Flags:
+      --endpoint string      Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)
+  -h, --help                 help for sandbox
+      --request-key string   Stable idempotency key for the write intent
+      --timeout duration     Maximum time for the command, including waits (default 2m0s)
+
+Global Flags:
+      --context string        Use a saved context for this command
+      --error-format string   Error diagnostics on stderr (text|json) (default "text")
+  -o, --output string         Output format (table|json|yaml|text) (default "table")
+      --version               Show zsvirt version
+
+Use "zsvirt sandbox [command] --help" for more information about a command.
+```
+
+## zsvirt sandbox cancel
+
+```text
+Cancel the specified execution
+
+Usage:
+  zsvirt sandbox cancel SANDBOX EXECUTION [flags]
+
+Flags:
+      --dry-run   Preview locally without credentials, stdin or a request
+  -h, --help      help for cancel
+      --yes       Confirm the specified tenant write
+
+Global Flags:
+      --context string        Use a saved context for this command
+      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)
+      --error-format string   Error diagnostics on stderr (text|json) (default "text")
+  -o, --output string         Output format (table|json|yaml|text) (default "table")
+      --request-key string    Stable idempotency key for the write intent
+      --timeout duration      Maximum time for the command, including waits (default 2m0s)
+      --version               Show zsvirt version
+```
+
+## zsvirt sandbox connect
+
+```text
+Check the existing guest connection and protocol version
+
+Usage:
+  zsvirt sandbox connect SANDBOX [flags]
+
+Flags:
+  -h, --help   help for connect
+
+Global Flags:
+      --context string        Use a saved context for this command
+      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)
+      --error-format string   Error diagnostics on stderr (text|json) (default "text")
+  -o, --output string         Output format (table|json|yaml|text) (default "table")
+      --request-key string    Stable idempotency key for the write intent
+      --timeout duration      Maximum time for the command, including waits (default 2m0s)
+      --version               Show zsvirt version
+```
+
+## zsvirt sandbox create
+
+```text
+Create a sandbox from an approved template
+
+Usage:
+  zsvirt sandbox create TEMPLATE [flags]
+
+Flags:
+      --dry-run            Preview locally without credentials, stdin or a request
+  -h, --help               help for create
+      --reference string   Tenant search label for the instance
+      --ttl-seconds int    Absolute time to live in seconds (1–3600) (default 900)
+      --yes                Confirm the specified tenant write
+
+Global Flags:
+      --context string        Use a saved context for this command
+      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)
+      --error-format string   Error diagnostics on stderr (text|json) (default "text")
+  -o, --output string         Output format (table|json|yaml|text) (default "table")
+      --request-key string    Stable idempotency key for the write intent
+      --timeout duration      Maximum time for the command, including waits (default 2m0s)
+      --version               Show zsvirt version
+```
+
+## zsvirt sandbox destroy
+
+```text
+Request sandbox reclamation
+
+Usage:
+  zsvirt sandbox destroy SANDBOX [flags]
+
+Flags:
+      --dry-run   Preview locally without credentials, stdin or a request
+  -h, --help      help for destroy
+      --wait      Read back reclamation after acceptance
+      --yes       Confirm the specified tenant write
+
+Global Flags:
+      --context string        Use a saved context for this command
+      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)
+      --error-format string   Error diagnostics on stderr (text|json) (default "text")
+  -o, --output string         Output format (table|json|yaml|text) (default "table")
+      --request-key string    Stable idempotency key for the write intent
+      --timeout duration      Maximum time for the command, including waits (default 2m0s)
+      --version               Show zsvirt version
+```
+
+## zsvirt sandbox events
+
+```text
+Stream execution events as NDJSON in all output modes
+
+Usage:
+  zsvirt sandbox events SANDBOX EXECUTION [flags]
+
+Flags:
+      --after uint   Last processed event cursor
+  -h, --help         help for events
+
+Global Flags:
+      --context string        Use a saved context for this command
+      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)
+      --error-format string   Error diagnostics on stderr (text|json) (default "text")
+  -o, --output string         Output format (table|json|yaml|text) (default "table")
+      --request-key string    Stable idempotency key for the write intent
+      --timeout duration      Maximum time for the command, including waits (default 2m0s)
+      --version               Show zsvirt version
+```
+
+## zsvirt sandbox exec
+
+```text
+Execute argv in the guest and report its result
+
+Usage:
+  zsvirt sandbox exec SANDBOX -- PROGRAM [ARG...] [flags]
+
+Flags:
+      --detach    Return the execution identity without waiting
+      --dry-run   Preview locally without credentials, stdin or a request
+  -h, --help      help for exec
+      --yes       Confirm the specified tenant write
+
+Global Flags:
+      --context string        Use a saved context for this command
+      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)
+      --error-format string   Error diagnostics on stderr (text|json) (default "text")
+  -o, --output string         Output format (table|json|yaml|text) (default "table")
+      --request-key string    Stable idempotency key for the write intent
+      --timeout duration      Maximum time for the command, including waits (default 2m0s)
+      --version               Show zsvirt version
+```
+
+## zsvirt sandbox execution
+
+```text
+Read the retained execution result and stderr
+
+Usage:
+  zsvirt sandbox execution SANDBOX EXECUTION [flags]
+
+Flags:
+  -h, --help   help for execution
+
+Global Flags:
+      --context string        Use a saved context for this command
+      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)
+      --error-format string   Error diagnostics on stderr (text|json) (default "text")
+  -o, --output string         Output format (table|json|yaml|text) (default "table")
+      --request-key string    Stable idempotency key for the write intent
+      --timeout duration      Maximum time for the command, including waits (default 2m0s)
+      --version               Show zsvirt version
+```
+
+## zsvirt sandbox get
+
+```text
+Read the recorded sandbox metadata
+
+Usage:
+  zsvirt sandbox get SANDBOX [flags]
+
+Flags:
+  -h, --help   help for get
+
+Global Flags:
+      --context string        Use a saved context for this command
+      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)
+      --error-format string   Error diagnostics on stderr (text|json) (default "text")
+  -o, --output string         Output format (table|json|yaml|text) (default "table")
+      --request-key string    Stable idempotency key for the write intent
+      --timeout duration      Maximum time for the command, including waits (default 2m0s)
+      --version               Show zsvirt version
+```
+
+## zsvirt sandbox list
+
+```text
+List one page of visible sandboxes
+
+Usage:
+  zsvirt sandbox list [flags]
+
+Flags:
+  -h, --help               help for list
+      --limit int          Maximum rows in this page (1–100) (default 50)
+      --reference string   Filter by exact tenant reference
+      --start int          Zero-based offset of the page
+
+Global Flags:
+      --context string        Use a saved context for this command
+      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)
+      --error-format string   Error diagnostics on stderr (text|json) (default "text")
+  -o, --output string         Output format (table|json|yaml|text) (default "table")
+      --request-key string    Stable idempotency key for the write intent
+      --timeout duration      Maximum time for the command, including waits (default 2m0s)
+      --version               Show zsvirt version
+```
+
+## zsvirt sandbox read
+
+```text
+Emit verified raw file bytes on stdout in all output modes
+
+Usage:
+  zsvirt sandbox read SANDBOX NAME [flags]
+
+Flags:
+  -h, --help   help for read
+
+Global Flags:
+      --context string        Use a saved context for this command
+      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)
+      --error-format string   Error diagnostics on stderr (text|json) (default "text")
+  -o, --output string         Output format (table|json|yaml|text) (default "table")
+      --request-key string    Stable idempotency key for the write intent
+      --timeout duration      Maximum time for the command, including waits (default 2m0s)
+      --version               Show zsvirt version
+```
+
+## zsvirt sandbox wait
+
+```text
+Wait for the guest protocol handshake
+
+Usage:
+  zsvirt sandbox wait SANDBOX [flags]
+
+Flags:
+  -h, --help   help for wait
+
+Global Flags:
+      --context string        Use a saved context for this command
+      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)
+      --error-format string   Error diagnostics on stderr (text|json) (default "text")
+  -o, --output string         Output format (table|json|yaml|text) (default "table")
+      --request-key string    Stable idempotency key for the write intent
+      --timeout duration      Maximum time for the command, including waits (default 2m0s)
+      --version               Show zsvirt version
+```
+
+## zsvirt sandbox write
+
+```text
+Write a file atomically from raw stdin
+
+Usage:
+  zsvirt sandbox write SANDBOX NAME [flags]
+
+Flags:
+      --dry-run   Preview locally without credentials, stdin or a request
+  -h, --help      help for write
+      --yes       Confirm the specified tenant write
+
+Global Flags:
+      --context string        Use a saved context for this command
+      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)
+      --error-format string   Error diagnostics on stderr (text|json) (default "text")
+  -o, --output string         Output format (table|json|yaml|text) (default "table")
+      --request-key string    Stable idempotency key for the write intent
+      --timeout duration      Maximum time for the command, including waits (default 2m0s)
+      --version               Show zsvirt version
+```
+
 ## zsvirt security-group
 
 ```text
@@ -5883,17 +6205,18 @@ Global Flags:
 ## zsvirt skill
 
 ```text
-Install or export the bundled ZSVirt operations Skill
+Install or export a bundled ZSVirt Skill
 
 Usage:
   zsvirt skill [command]
 
 Available Commands:
   export      Export a ZIP for local WorkBuddy Skill import
-  install     Install the local operations Skill or preview its destination
+  install     Install the selected Skill or preview its destination
 
 Flags:
-  -h, --help   help for skill
+  -h, --help          help for skill
+      --name string   Bundled Skill (zsvirt-operations or zsvirt-sandbox) (default "zsvirt-operations")
 
 Global Flags:
       --context string        Use a saved context for this command
@@ -5914,12 +6237,14 @@ Usage:
 
 Flags:
       --agent string   Import target (default "workbuddy")
+      --dry-run        Preview the archive destination without writing
       --file string    Path to a new ZIP file
   -h, --help           help for export
 
 Global Flags:
       --context string        Use a saved context for this command
       --error-format string   Error diagnostics on stderr (text|json) (default "text")
+      --name string           Bundled Skill (zsvirt-operations or zsvirt-sandbox) (default "zsvirt-operations")
   -o, --output string         Output format (table|json|yaml|text) (default "table")
       --version               Show zsvirt version
 ```
@@ -5927,7 +6252,7 @@ Global Flags:
 ## zsvirt skill install
 
 ```text
-Install the local operations Skill or preview its destination
+Install the selected Skill or preview its destination
 
 Usage:
   zsvirt skill install [flags]
@@ -5944,6 +6269,7 @@ Flags:
 Global Flags:
       --context string        Use a saved context for this command
       --error-format string   Error diagnostics on stderr (text|json) (default "text")
+      --name string           Bundled Skill (zsvirt-operations or zsvirt-sandbox) (default "zsvirt-operations")
   -o, --output string         Output format (table|json|yaml|text) (default "table")
       --version               Show zsvirt version
 ```

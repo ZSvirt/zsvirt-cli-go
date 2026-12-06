@@ -21,6 +21,8 @@ CLI_DOCUMENTS = (
     "docs/README.md", "docs/README.zh-CN.md",
     RELEASE_NOTES,
     "docs/usage-en.md", "docs/usage-zh.md",
+    "docs/sandbox-migration.en.md", "docs/sandbox-migration.md",
+    "examples/sandbox/input.csv", "examples/sandbox/sum.py",
     "docs/agents.en.md", "docs/agents.md",
     "docs/reference/baseline.md",
     "docs/reference/commands.md", "docs/reference/commands.json",

@@ -23,3 +23,15 @@ zsvirt skill export --agent workbuddy --file ./zsvirt-operations.zip -o json
 登录 WorkBuddy 桌面端，在「专家·技能·连接器」中打开「技能」，选择「添加技能 → 上传技能」，上传导出的 ZIP。在「已安装」中查找 **ZSVirt 运维** 或 **ZSVirt Operations**，显示名称取决于界面语言。技能标识为 `zsvirt-operations`。使用已授权的 context 做一次只读查询。[WorkBuddy 桌面端技能指南](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Skills-Market)
 
 [CLI 使用手册](usage-zh.md) · [示例](../examples/README.md)
+
+## Sandbox Skill
+
+租户 Skill 可与管理 Skill 并存。省略名称仍选择已有运维 Skill。无需凭据即可核对已安装二进制的版本与沙箱命令帮助。
+
+```sh
+zsvirt skill install --name zsvirt-sandbox --agent codex --scope project --project . --dry-run
+zsvirt skill install --name zsvirt-sandbox --agent codex --scope project --project .
+zsvirt skill export --name zsvirt-sandbox --agent workbuddy --file sandbox-skill.zip
+```
+
+应用提供租户凭据和已批准模板，或交接精确的实例 ID、执行 ID 与最后处理游标。参阅 [Sandbox CLI 迁移指南](sandbox-migration.md)。

@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/spf13/cobra"
+	"github.com/terraform-zstack-modules/zsvirt-cli-go/internal/command/sandbox"
 	"github.com/terraform-zstack-modules/zsvirt-cli-go/internal/config"
 	"github.com/terraform-zstack-modules/zsvirt-cli-go/internal/management"
 	"github.com/terraform-zstack-modules/zsvirt-cli-go/internal/output"
@@ -71,10 +72,10 @@ func Execute(ctx context.Context, args []string, in io.Reader, stdout, stderr io
 			return nil
 		}
 		switch cmd.Name() {
-		case "version", "help", "completion", "bash", "zsh", "fish", "powershell", executableName:
+		case "version", "sandbox", "help", "completion", "bash", "zsh", "fish", "powershell", executableName:
 			return nil
 		}
-		if cmd.Parent() != nil && cmd.Parent().Name() == "skill" {
+		if cmd.Parent() != nil && (cmd.Parent().Name() == "skill" || cmd.Parent().Name() == "sandbox") {
 			return nil
 		}
 		store, err := config.DefaultStore()
@@ -94,7 +95,7 @@ func Execute(ctx context.Context, args []string, in io.Reader, stdout, stderr io
 		opts.portGroupCommand("port-group"), opts.portGroupCommand("l3-network"),
 		opts.serviceBindingCommand("eip", management.EIPs, "eips"), opts.serviceBindingCommand("port-forwarding", management.PortForwardingRules, "pf"),
 		opts.securityGroupCommand(), opts.loadBalancerCommand(), opts.vSwitchCommand("vswitch"), opts.vSwitchCommand("l2-network"),
-		opts.skillCommand(), opts.globalConfigCommand(),
+		opts.skillCommand(), sandbox.New(), opts.globalConfigCommand(),
 		opts.roleCommand(),
 		opts.imageCommand(),
 		opts.storageCommand(primaryStorage), opts.storageCommand(backupStorage),

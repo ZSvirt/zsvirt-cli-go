@@ -18,6 +18,7 @@ PAIRS = (
     ("docs/README.md", "docs/README.zh-CN.md", True),
     ("docs/usage-en.md", "docs/usage-zh.md", True),
     ("docs/agents.en.md", "docs/agents.md", True),
+    ("docs/sandbox-migration.en.md", "docs/sandbox-migration.md", True),
     ("examples/README.en.md", "examples/README.md", True),
     ("powershell/README.md", "powershell/README.zh-CN.md", True),
 )

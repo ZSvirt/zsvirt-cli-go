@@ -18,7 +18,7 @@ CATEGORIES = {
     "help": "discovery", "completion": "discovery", "version": "discovery",
     "get": "read", "describe": "read", "wait": "read", "doctor": "read",
     "monitor": "read", "zql": "read",
-    "config": "local-config", "skill": "local-config",
+    "config": "local-config", "skill": "local-config", "sandbox": "tenant-sandbox",
     "login": "authentication", "logout": "authentication",
 }
 

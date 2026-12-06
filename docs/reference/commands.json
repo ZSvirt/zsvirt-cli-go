@@ -11,7 +11,7 @@
       "command": "zsvirt",
       "category": "discovery",
       "leaf": false,
-      "help": "Manage ZSVirt resources\n\nUsage:\n  zsvirt [flags]\n  zsvirt [command]\n\nAvailable Commands:\n  backup-storage  Manage backup-storage\n  completion      Generate the autocompletion script for the specified shell\n  config          Manage CLI configuration and contexts\n  create          Create resources\n  delete          Delete resources according to server policy\n  describe        Describe a resource and its relationships\n  doctor          Check configuration and API access without changing credentials\n  eip             Manage eip NIC bindings\n  expunge         Permanently remove deleted resources\n  get             List resources\n  global-config   Change an exact global configuration key\n  help            Help about any command\n  host            Manage hosts\n  image           Manage image backup storage copies\n  instance        Manage virtual machine instances\n  job             Manage background jobs\n  l2-network      Change cluster membership for a vSwitch or standalone L2 VLAN\n  l3-network      Manage basic L3 networks and native port groups\n  load-balancer   Manage listener backend NICs\n  login           Log in or save credentials for a context\n  logout          Revoke the saved session and clear selected credentials\n  monitor         Read cloud capacity and host load\n  port-forwarding Manage port-forwarding NIC bindings\n  port-group      Manage settings of native port groups\n  primary-storage Manage primary-storage\n  role            Manage direct account role grants\n  security-group  Manage security group relationships and rules\n  skill           Install or export the bundled ZSVirt operations Skill\n  snapshot        Manage volume snapshots and VM snapshot groups\n  update          Update resource properties\n  version         Show zsvirt version\n  volume          Manage data volumes\n  vswitch         Change native vSwitch cluster membership\n  wait            Wait for a resource state\n  zql             Run read-only ZQL and print the JSON result sets\n\nFlags:\n      --context string        Use a saved context for this command\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -h, --help                  help for zsvirt\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --version               Show zsvirt version\n\nUse \"zsvirt [command] --help\" for more information about a command."
+      "help": "Manage ZSVirt resources\n\nUsage:\n  zsvirt [flags]\n  zsvirt [command]\n\nAvailable Commands:\n  backup-storage  Manage backup-storage\n  completion      Generate the autocompletion script for the specified shell\n  config          Manage CLI configuration and contexts\n  create          Create resources\n  delete          Delete resources according to server policy\n  describe        Describe a resource and its relationships\n  doctor          Check configuration and API access without changing credentials\n  eip             Manage eip NIC bindings\n  expunge         Permanently remove deleted resources\n  get             List resources\n  global-config   Change an exact global configuration key\n  help            Help about any command\n  host            Manage hosts\n  image           Manage image backup storage copies\n  instance        Manage virtual machine instances\n  job             Manage background jobs\n  l2-network      Change cluster membership for a vSwitch or standalone L2 VLAN\n  l3-network      Manage basic L3 networks and native port groups\n  load-balancer   Manage listener backend NICs\n  login           Log in or save credentials for a context\n  logout          Revoke the saved session and clear selected credentials\n  monitor         Read cloud capacity and host load\n  port-forwarding Manage port-forwarding NIC bindings\n  port-group      Manage settings of native port groups\n  primary-storage Manage primary-storage\n  role            Manage direct account role grants\n  sandbox         Create, inspect and operate tenant sandboxes\n  security-group  Manage security group relationships and rules\n  skill           Install or export a bundled ZSVirt Skill\n  snapshot        Manage volume snapshots and VM snapshot groups\n  update          Update resource properties\n  version         Show zsvirt version\n  volume          Manage data volumes\n  vswitch         Change native vSwitch cluster membership\n  wait            Wait for a resource state\n  zql             Run read-only ZQL and print the JSON result sets\n\nFlags:\n      --context string        Use a saved context for this command\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -h, --help                  help for zsvirt\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --version               Show zsvirt version\n\nUse \"zsvirt [command] --help\" for more information about a command."
     },
     {
       "aliases": [
@@ -1444,6 +1444,97 @@
       "help": "detach-account a native role and read it back\n\nUsage:\n  zsvirt role detach-account <role-name-or-uuid> [flags]\n\nFlags:\n      --account string             Account name or UUID to bind\n      --dry-run                    Verify scope without writing\n  -h, --help                       help for detach-account\n      --request-timeout duration   Deadline for lookup, task and readback (default 2m0s)\n      --uuid-only                  Require UUIDs for existing resource selectors\n  -y, --yes                        Confirm the identity operation\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --version               Show zsvirt version"
     },
     {
+      "aliases": [],
+      "command": "zsvirt sandbox",
+      "category": "tenant-sandbox",
+      "leaf": false,
+      "help": "Create, inspect and operate tenant sandboxes\n\nUsage:\n  zsvirt sandbox [flags]\n  zsvirt sandbox [command]\n\nAvailable Commands:\n  cancel      Cancel the specified execution\n  connect     Check the existing guest connection and protocol version\n  create      Create a sandbox from an approved template\n  destroy     Request sandbox reclamation\n  events      Stream execution events as NDJSON in all output modes\n  exec        Execute argv in the guest and report its result\n  execution   Read the retained execution result and stderr\n  get         Read the recorded sandbox metadata\n  list        List one page of visible sandboxes\n  read        Emit verified raw file bytes on stdout in all output modes\n  wait        Wait for the guest protocol handshake\n  write       Write a file atomically from raw stdin\n\nFlags:\n      --endpoint string      Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)\n  -h, --help                 help for sandbox\n      --request-key string   Stable idempotency key for the write intent\n      --timeout duration     Maximum time for the command, including waits (default 2m0s)\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --version               Show zsvirt version\n\nUse \"zsvirt sandbox [command] --help\" for more information about a command."
+    },
+    {
+      "aliases": [],
+      "command": "zsvirt sandbox cancel",
+      "category": "tenant-sandbox",
+      "leaf": true,
+      "help": "Cancel the specified execution\n\nUsage:\n  zsvirt sandbox cancel SANDBOX EXECUTION [flags]\n\nFlags:\n      --dry-run   Preview locally without credentials, stdin or a request\n  -h, --help      help for cancel\n      --yes       Confirm the specified tenant write\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --request-key string    Stable idempotency key for the write intent\n      --timeout duration      Maximum time for the command, including waits (default 2m0s)\n      --version               Show zsvirt version"
+    },
+    {
+      "aliases": [],
+      "command": "zsvirt sandbox connect",
+      "category": "tenant-sandbox",
+      "leaf": true,
+      "help": "Check the existing guest connection and protocol version\n\nUsage:\n  zsvirt sandbox connect SANDBOX [flags]\n\nFlags:\n  -h, --help   help for connect\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --request-key string    Stable idempotency key for the write intent\n      --timeout duration      Maximum time for the command, including waits (default 2m0s)\n      --version               Show zsvirt version"
+    },
+    {
+      "aliases": [],
+      "command": "zsvirt sandbox create",
+      "category": "tenant-sandbox",
+      "leaf": true,
+      "help": "Create a sandbox from an approved template\n\nUsage:\n  zsvirt sandbox create TEMPLATE [flags]\n\nFlags:\n      --dry-run            Preview locally without credentials, stdin or a request\n  -h, --help               help for create\n      --reference string   Tenant search label for the instance\n      --ttl-seconds int    Absolute time to live in seconds (1–3600) (default 900)\n      --yes                Confirm the specified tenant write\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --request-key string    Stable idempotency key for the write intent\n      --timeout duration      Maximum time for the command, including waits (default 2m0s)\n      --version               Show zsvirt version"
+    },
+    {
+      "aliases": [],
+      "command": "zsvirt sandbox destroy",
+      "category": "tenant-sandbox",
+      "leaf": true,
+      "help": "Request sandbox reclamation\n\nUsage:\n  zsvirt sandbox destroy SANDBOX [flags]\n\nFlags:\n      --dry-run   Preview locally without credentials, stdin or a request\n  -h, --help      help for destroy\n      --wait      Read back reclamation after acceptance\n      --yes       Confirm the specified tenant write\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --request-key string    Stable idempotency key for the write intent\n      --timeout duration      Maximum time for the command, including waits (default 2m0s)\n      --version               Show zsvirt version"
+    },
+    {
+      "aliases": [],
+      "command": "zsvirt sandbox events",
+      "category": "tenant-sandbox",
+      "leaf": true,
+      "help": "Stream execution events as NDJSON in all output modes\n\nUsage:\n  zsvirt sandbox events SANDBOX EXECUTION [flags]\n\nFlags:\n      --after uint   Last processed event cursor\n  -h, --help         help for events\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --request-key string    Stable idempotency key for the write intent\n      --timeout duration      Maximum time for the command, including waits (default 2m0s)\n      --version               Show zsvirt version"
+    },
+    {
+      "aliases": [],
+      "command": "zsvirt sandbox exec",
+      "category": "tenant-sandbox",
+      "leaf": true,
+      "help": "Execute argv in the guest and report its result\n\nUsage:\n  zsvirt sandbox exec SANDBOX -- PROGRAM [ARG...] [flags]\n\nFlags:\n      --detach    Return the execution identity without waiting\n      --dry-run   Preview locally without credentials, stdin or a request\n  -h, --help      help for exec\n      --yes       Confirm the specified tenant write\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --request-key string    Stable idempotency key for the write intent\n      --timeout duration      Maximum time for the command, including waits (default 2m0s)\n      --version               Show zsvirt version"
+    },
+    {
+      "aliases": [],
+      "command": "zsvirt sandbox execution",
+      "category": "tenant-sandbox",
+      "leaf": true,
+      "help": "Read the retained execution result and stderr\n\nUsage:\n  zsvirt sandbox execution SANDBOX EXECUTION [flags]\n\nFlags:\n  -h, --help   help for execution\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --request-key string    Stable idempotency key for the write intent\n      --timeout duration      Maximum time for the command, including waits (default 2m0s)\n      --version               Show zsvirt version"
+    },
+    {
+      "aliases": [],
+      "command": "zsvirt sandbox get",
+      "category": "tenant-sandbox",
+      "leaf": true,
+      "help": "Read the recorded sandbox metadata\n\nUsage:\n  zsvirt sandbox get SANDBOX [flags]\n\nFlags:\n  -h, --help   help for get\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --request-key string    Stable idempotency key for the write intent\n      --timeout duration      Maximum time for the command, including waits (default 2m0s)\n      --version               Show zsvirt version"
+    },
+    {
+      "aliases": [],
+      "command": "zsvirt sandbox list",
+      "category": "tenant-sandbox",
+      "leaf": true,
+      "help": "List one page of visible sandboxes\n\nUsage:\n  zsvirt sandbox list [flags]\n\nFlags:\n  -h, --help               help for list\n      --limit int          Maximum rows in this page (1–100) (default 50)\n      --reference string   Filter by exact tenant reference\n      --start int          Zero-based offset of the page\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --request-key string    Stable idempotency key for the write intent\n      --timeout duration      Maximum time for the command, including waits (default 2m0s)\n      --version               Show zsvirt version"
+    },
+    {
+      "aliases": [],
+      "command": "zsvirt sandbox read",
+      "category": "tenant-sandbox",
+      "leaf": true,
+      "help": "Emit verified raw file bytes on stdout in all output modes\n\nUsage:\n  zsvirt sandbox read SANDBOX NAME [flags]\n\nFlags:\n  -h, --help   help for read\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --request-key string    Stable idempotency key for the write intent\n      --timeout duration      Maximum time for the command, including waits (default 2m0s)\n      --version               Show zsvirt version"
+    },
+    {
+      "aliases": [],
+      "command": "zsvirt sandbox wait",
+      "category": "tenant-sandbox",
+      "leaf": true,
+      "help": "Wait for the guest protocol handshake\n\nUsage:\n  zsvirt sandbox wait SANDBOX [flags]\n\nFlags:\n  -h, --help   help for wait\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --request-key string    Stable idempotency key for the write intent\n      --timeout duration      Maximum time for the command, including waits (default 2m0s)\n      --version               Show zsvirt version"
+    },
+    {
+      "aliases": [],
+      "command": "zsvirt sandbox write",
+      "category": "tenant-sandbox",
+      "leaf": true,
+      "help": "Write a file atomically from raw stdin\n\nUsage:\n  zsvirt sandbox write SANDBOX NAME [flags]\n\nFlags:\n      --dry-run   Preview locally without credentials, stdin or a request\n  -h, --help      help for write\n      --yes       Confirm the specified tenant write\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --endpoint string       Tenant API origin (defaults to ZSVIRT_SANDBOX_ENDPOINT)\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --request-key string    Stable idempotency key for the write intent\n      --timeout duration      Maximum time for the command, including waits (default 2m0s)\n      --version               Show zsvirt version"
+    },
+    {
       "aliases": [
         "sg"
       ],
@@ -1503,21 +1594,21 @@
       "command": "zsvirt skill",
       "category": "local-config",
       "leaf": false,
-      "help": "Install or export the bundled ZSVirt operations Skill\n\nUsage:\n  zsvirt skill [command]\n\nAvailable Commands:\n  export      Export a ZIP for local WorkBuddy Skill import\n  install     Install the local operations Skill or preview its destination\n\nFlags:\n  -h, --help   help for skill\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --version               Show zsvirt version\n\nUse \"zsvirt skill [command] --help\" for more information about a command."
+      "help": "Install or export a bundled ZSVirt Skill\n\nUsage:\n  zsvirt skill [command]\n\nAvailable Commands:\n  export      Export a ZIP for local WorkBuddy Skill import\n  install     Install the selected Skill or preview its destination\n\nFlags:\n  -h, --help          help for skill\n      --name string   Bundled Skill (zsvirt-operations or zsvirt-sandbox) (default \"zsvirt-operations\")\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --version               Show zsvirt version\n\nUse \"zsvirt skill [command] --help\" for more information about a command."
     },
     {
       "aliases": [],
       "command": "zsvirt skill export",
       "category": "local-config",
       "leaf": true,
-      "help": "Export a ZIP for local WorkBuddy Skill import\n\nUsage:\n  zsvirt skill export [flags]\n\nFlags:\n      --agent string   Import target (default \"workbuddy\")\n      --file string    Path to a new ZIP file\n  -h, --help           help for export\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --version               Show zsvirt version"
+      "help": "Export a ZIP for local WorkBuddy Skill import\n\nUsage:\n  zsvirt skill export [flags]\n\nFlags:\n      --agent string   Import target (default \"workbuddy\")\n      --dry-run        Preview the archive destination without writing\n      --file string    Path to a new ZIP file\n  -h, --help           help for export\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n      --name string           Bundled Skill (zsvirt-operations or zsvirt-sandbox) (default \"zsvirt-operations\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --version               Show zsvirt version"
     },
     {
       "aliases": [],
       "command": "zsvirt skill install",
       "category": "local-config",
       "leaf": true,
-      "help": "Install the local operations Skill or preview its destination\n\nUsage:\n  zsvirt skill install [flags]\n\nFlags:\n      --agent string     Agent (codex, claude-code, cursor, copilot, deepcode or custom)\n      --dest string      Override the destination's Skill parent directory\n      --dry-run          Check the destination without writing\n  -h, --help             help for install\n      --project string   Existing project folder for project scope\n      --replace          Back up the existing directory and install the bundled version\n      --scope string     Installation scope (user or project) (default \"user\")\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --version               Show zsvirt version"
+      "help": "Install the selected Skill or preview its destination\n\nUsage:\n  zsvirt skill install [flags]\n\nFlags:\n      --agent string     Agent (codex, claude-code, cursor, copilot, deepcode or custom)\n      --dest string      Override the destination's Skill parent directory\n      --dry-run          Check the destination without writing\n  -h, --help             help for install\n      --project string   Existing project folder for project scope\n      --replace          Back up the existing directory and install the bundled version\n      --scope string     Installation scope (user or project) (default \"user\")\n\nGlobal Flags:\n      --context string        Use a saved context for this command\n      --error-format string   Error diagnostics on stderr (text|json) (default \"text\")\n      --name string           Bundled Skill (zsvirt-operations or zsvirt-sandbox) (default \"zsvirt-operations\")\n  -o, --output string         Output format (table|json|yaml|text) (default \"table\")\n      --version               Show zsvirt version"
     },
     {
       "aliases": [],

@@ -7,6 +7,7 @@
 | Topic | English | 简体中文 |
 | --- | --- | --- |
 | Documentation | [Index](docs/README.md) | [目录](docs/README.zh-CN.md) |
+| Sandbox CLI | [Migration guide](docs/sandbox-migration.en.md) | [迁移指南](docs/sandbox-migration.md) |
 | CLI | [User guide](docs/usage-en.md) | [使用手册](docs/usage-zh.md) |
 | PowerShell | [Module guide](powershell/README.md) | [模块指南](powershell/README.zh-CN.md) |
 | Agent workflows | [Agent guide](docs/agents.en.md) | [Agent 指南](docs/agents.md) |

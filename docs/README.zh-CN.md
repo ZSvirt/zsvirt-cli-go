@@ -8,6 +8,7 @@
 | 查看版本变更和限制 | [Release notes](release-notes.md#english) | [发布说明](release-notes.md#简体中文) |
 | 连接与操作 CLI | [User guide](usage-en.md) | [使用手册](usage-zh.md) |
 | 使用显式 context 和 JSON 编写脚本 | [Agent guide](agents.en.md) | [Agent 指南](agents.md) |
+| Sandbox CLI | [Migration guide](sandbox-migration.en.md) | [迁移指南](sandbox-migration.md) |
 | 使用或迁移 PowerShell 脚本 | [PowerShell guide](../powershell/README.md) | [PowerShell 指南](../powershell/README.zh-CN.md) |
 | 查看操作流程 | [Examples](../examples/README.en.md) | [示例](../examples/README.md) |
 

@@ -2,7 +2,7 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
-[文档目录](docs/README.zh-CN.md) · [CLI 使用手册](docs/usage-zh.md) · [PowerShell](powershell/README.zh-CN.md) · [Agent 指南](docs/agents.md) · [操作示例](examples/README.md) · [命令参考](docs/reference/commands.md) · [JSON 索引](docs/reference/commands.json)
+[文档目录](docs/README.zh-CN.md) · [CLI 使用手册](docs/usage-zh.md) · [PowerShell](powershell/README.zh-CN.md) · [Agent 指南](docs/agents.md) · [操作示例](examples/README.md) · [命令参考](docs/reference/commands.md) · [JSON 索引](docs/reference/commands.json) · [Sandbox CLI](docs/sandbox-migration.md)
 
 [版本发布说明](docs/release-notes.md#简体中文)
 
