@@ -113,12 +113,19 @@ func newClient(endpoint Endpoint, accessKeyZone *time.Location, configure func(*
 			if err != nil || !roots.AppendCertsFromPEM(pem) {
 				return nil, output.Failure(output.Usage, "Unable to load the ZSVIRT_CA_FILE certificate bundle.")
 			}
-			transport.TLSClientConfig = &tls.Config{RootCAs: roots}
+			transport.TLSClientConfig = clientTLSConfig(roots)
 		}
 	}
 	secure.WithAPITransport(endpoint.Scheme, transport)
 	configure(settings)
 	return sdk.NewZSClient(settings), nil
+}
+
+func clientTLSConfig(roots *x509.CertPool) *tls.Config {
+	return &tls.Config{
+		RootCAs:    roots,
+		MinVersion: tls.VersionTLS12,
+	}
 }
 
 func Login(ctx context.Context, endpoint Endpoint, username, password string) (string, error) {
