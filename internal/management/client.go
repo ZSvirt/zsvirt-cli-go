@@ -102,30 +102,42 @@ func newClient(endpoint Endpoint, accessKeyZone *time.Location, configure func(*
 		}
 		zoned.WithAccessKeyTimeZone(accessKeyZone)
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	if endpoint.Scheme == "https" {
-		if path := os.Getenv("ZSVIRT_CA_FILE"); path != "" {
-			pem, err := os.ReadFile(path)
-			if err != nil {
-				return nil, output.Failure(output.Usage, "Unable to read the ZSVIRT_CA_FILE certificate bundle.")
-			}
-			roots, err := x509.SystemCertPool()
-			if err != nil || !roots.AppendCertsFromPEM(pem) {
-				return nil, output.Failure(output.Usage, "Unable to load the ZSVIRT_CA_FILE certificate bundle.")
-			}
-			transport.TLSClientConfig = clientTLSConfig(roots)
-		}
+	transport, err := newAPITransport(endpoint.Scheme)
+	if err != nil {
+		return nil, err
 	}
 	secure.WithAPITransport(endpoint.Scheme, transport)
 	configure(settings)
 	return sdk.NewZSClient(settings), nil
 }
 
-func clientTLSConfig(roots *x509.CertPool) *tls.Config {
-	return &tls.Config{
-		RootCAs:    roots,
-		MinVersion: tls.VersionTLS12,
+func newAPITransport(scheme string) (*http.Transport, error) {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if scheme != "https" {
+		return transport, nil
 	}
+
+	config := transport.TLSClientConfig
+	if config != nil {
+		config = config.Clone()
+	} else {
+		config = &tls.Config{MinVersion: tls.VersionTLS12}
+	}
+	config.MinVersion = tls.VersionTLS12
+
+	if path := os.Getenv("ZSVIRT_CA_FILE"); path != "" {
+		pem, err := os.ReadFile(path)
+		if err != nil {
+			return nil, output.Failure(output.Usage, "Unable to read the ZSVIRT_CA_FILE certificate bundle.")
+		}
+		roots, err := x509.SystemCertPool()
+		if err != nil || !roots.AppendCertsFromPEM(pem) {
+			return nil, output.Failure(output.Usage, "Unable to load the ZSVIRT_CA_FILE certificate bundle.")
+		}
+		config.RootCAs = roots
+	}
+	transport.TLSClientConfig = config
+	return transport, nil
 }
 
 func Login(ctx context.Context, endpoint Endpoint, username, password string) (string, error) {
